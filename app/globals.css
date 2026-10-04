@@ -12,6 +12,46 @@
   --font-mono: var(--font-geist-mono);
 }
 
+@theme {
+  --animate-dialogue-in: dialogue-in 180ms ease-out;
+
+  --animate-prompt-float: prompt-float 1.4s ease-in-out infinite;
+
+  @keyframes prompt-float {
+    0%,
+    100% {
+      transform: translateY(0);
+    }
+    50% {
+      transform: translateY(-3px);
+    }
+  }
+
+  --animate-panel-in: panel-in 220ms ease-out;
+
+  @keyframes panel-in {
+    from {
+      opacity: 0;
+      transform: translateX(24px);
+    }
+    to {
+      opacity: 1;
+      transform: translateX(0);
+    }
+  }
+
+  @keyframes dialogue-in {
+    from {
+      opacity: 0;
+      transform: translateY(12px) scale(0.98);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0) scale(1);
+    }
+  }
+}
+
 @media (prefers-color-scheme: dark) {
   :root {
     --background: #0a0a0a;
