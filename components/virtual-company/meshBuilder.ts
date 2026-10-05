@@ -1,0 +1,136 @@
+import { BufferGeometry, Float32BufferAttribute } from "three";
+
+export type Vec3 = [number, number, number];
+
+// Collects flat faces into one geometry. Every face gets a flat normal and
+// UVs measured in metres along the surface, so a texture can repeat at a real
+// size (one corrugation per 25 cm, say) on any face without stretching.
+class PartBuilder {
+  private positions: number[] = [];
+  private normals: number[] = [];
+  private uvs: number[] = [];
+
+  // A convex polygon, corners anticlockwise as seen from outside.
+  // U runs along the first edge; V is perpendicular to it in the face.
+  polygon(points: Vec3[]) {
+    const [a, b] = points;
+    const last = points[points.length - 1];
+    const ux = b[0] - a[0];
+    const uy = b[1] - a[1];
+    const uz = b[2] - a[2];
+    const ex = last[0] - a[0];
+    const ey = last[1] - a[1];
+    const ez = last[2] - a[2];
+    let nx = uy * ez - uz * ey;
+    let ny = uz * ex - ux * ez;
+    let nz = ux * ey - uy * ex;
+    const nLength = Math.hypot(nx, ny, nz) || 1;
+    nx /= nLength;
+    ny /= nLength;
+    nz /= nLength;
+    const uLength = Math.hypot(ux, uy, uz) || 1;
+    const u: Vec3 = [ux / uLength, uy / uLength, uz / uLength];
+    const v: Vec3 = [ny * u[2] - nz * u[1], nz * u[0] - nx * u[2], nx * u[1] - ny * u[0]];
+
+    const push = (p: Vec3) => {
+      const dx = p[0] - a[0];
+      const dy = p[1] - a[1];
+      const dz = p[2] - a[2];
+      this.positions.push(p[0], p[1], p[2]);
+      this.normals.push(nx, ny, nz);
+      this.uvs.push(dx * u[0] + dy * u[1] + dz * u[2], dx * v[0] + dy * v[1] + dz * v[2]);
+    };
+    for (let i = 1; i < points.length - 1; i++) {
+      push(points[0]);
+      push(points[i]);
+      push(points[i + 1]);
+    }
+  }
+
+  build(): BufferGeometry {
+    const geometry = new BufferGeometry();
+    geometry.setAttribute("position", new Float32BufferAttribute(this.positions, 3));
+    geometry.setAttribute("normal", new Float32BufferAttribute(this.normals, 3));
+    geometry.setAttribute("uv", new Float32BufferAttribute(this.uvs, 2));
+    geometry.computeBoundingSphere();
+    return geometry;
+  }
+}
+
+export interface ModelPart {
+  material: string;
+  geometry: BufferGeometry;
+}
+
+// A model under construction: faces are grouped by material name, and each
+// group becomes a single mesh. A whole building is a handful of draw calls
+// however much detail it carries.
+//
+// Compass helpers: north is -z, south is +z, east is +x, west is -x.
+export class ModelBuilder {
+  private parts = new Map<string, PartBuilder>();
+  private origin: Vec3 = [0, 0, 0];
+
+  // Shifts everything added afterwards.
+  setOrigin(x: number, y: number, z: number) {
+    this.origin = [x, y, z];
+  }
+
+  polygon(material: string, points: Vec3[]) {
+    let part = this.parts.get(material);
+    if (!part) {
+      part = new PartBuilder();
+      this.parts.set(material, part);
+    }
+    const [ox, oy, oz] = this.origin;
+    part.polygon(points.map(([x, y, z]): Vec3 => [x + ox, y + oy, z + oz]));
+  }
+
+  // Vertical faces at a fixed z or x, between x0..x1 / z0..z1 and y0..y1.
+  south(material: string, x0: number, x1: number, y0: number, y1: number, z: number) {
+    this.polygon(material, [[x0, y0, z], [x1, y0, z], [x1, y1, z], [x0, y1, z]]);
+  }
+
+  north(material: string, x0: number, x1: number, y0: number, y1: number, z: number) {
+    this.polygon(material, [[x1, y0, z], [x0, y0, z], [x0, y1, z], [x1, y1, z]]);
+  }
+
+  east(material: string, z0: number, z1: number, y0: number, y1: number, x: number) {
+    this.polygon(material, [[x, y0, z1], [x, y0, z0], [x, y1, z0], [x, y1, z1]]);
+  }
+
+  west(material: string, z0: number, z1: number, y0: number, y1: number, x: number) {
+    this.polygon(material, [[x, y0, z0], [x, y0, z1], [x, y1, z1], [x, y1, z0]]);
+  }
+
+  // Horizontal faces at a fixed y.
+  top(material: string, x0: number, x1: number, z0: number, z1: number, y: number) {
+    this.polygon(material, [[x0, y, z1], [x1, y, z1], [x1, y, z0], [x0, y, z0]]);
+  }
+
+  bottom(material: string, x0: number, x1: number, z0: number, z1: number, y: number) {
+    this.polygon(material, [[x0, y, z0], [x1, y, z0], [x1, y, z1], [x0, y, z1]]);
+  }
+
+  // Axis-aligned box from its centre and size. The underside is left out
+  // unless asked for, since most boxes stand on something.
+  box(material: string, center: Vec3, size: Vec3, withBottom = false) {
+    const [cx, cy, cz] = center;
+    const x0 = cx - size[0] / 2;
+    const x1 = cx + size[0] / 2;
+    const y0 = cy - size[1] / 2;
+    const y1 = cy + size[1] / 2;
+    const z0 = cz - size[2] / 2;
+    const z1 = cz + size[2] / 2;
+    this.south(material, x0, x1, y0, y1, z1);
+    this.north(material, x0, x1, y0, y1, z0);
+    this.east(material, z0, z1, y0, y1, x1);
+    this.west(material, z0, z1, y0, y1, x0);
+    this.top(material, x0, x1, z0, z1, y1);
+    if (withBottom) this.bottom(material, x0, x1, z0, z1, y0);
+  }
+
+  build(): ModelPart[] {
+    return [...this.parts].map(([material, part]) => ({ material, geometry: part.build() }));
+  }
+}

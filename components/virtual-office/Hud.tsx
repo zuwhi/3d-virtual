@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import Link from "next/link";
 
 function Key({ children }: { children: ReactNode }) {
   return (
@@ -22,9 +23,17 @@ function Control({ keys, action }: { keys: ReactNode; action: string }) {
 export default function Hud({ dimmed }: { dimmed: boolean }) {
   return (
     <div className="pointer-events-none absolute inset-0 z-10 select-none">
-      <div className="absolute left-3 top-3 flex items-center gap-2 rounded-full bg-white/80 py-1.5 pl-2.5 pr-3.5 shadow-sm backdrop-blur sm:left-4 sm:top-4">
-        <span className="h-2.5 w-2.5 rounded-full bg-emerald-400 ring-2 ring-emerald-400/30" />
-        <h1 className="text-sm font-bold tracking-tight text-slate-800">Virtual Office</h1>
+      <div className="absolute left-3 top-3 flex flex-wrap items-center gap-2 sm:left-4 sm:top-4">
+        <div className="flex items-center gap-2 rounded-full bg-white/80 py-1.5 pl-2.5 pr-3.5 shadow-sm backdrop-blur">
+          <span className="h-2.5 w-2.5 rounded-full bg-emerald-400 ring-2 ring-emerald-400/30" />
+          <h1 className="text-sm font-bold tracking-tight text-slate-800">Virtual Office</h1>
+        </div>
+        <Link
+          href="/virtual-company"
+          className="pointer-events-auto rounded-full bg-white/80 px-3 py-1.5 text-xs font-semibold text-slate-700 shadow-sm backdrop-blur transition-colors hover:bg-white"
+        >
+          Virtual Company →
+        </Link>
       </div>
 
       <div
