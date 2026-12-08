@@ -1,4 +1,4 @@
-import { BufferGeometry, Float32BufferAttribute } from "three";
+import { BufferGeometry, Float32BufferAttribute, ShapeUtils, Vector2 } from "three";
 
 export type Vec3 = [number, number, number];
 
@@ -110,6 +110,75 @@ export class ModelBuilder {
 
   bottom(material: string, x0: number, x1: number, z0: number, z1: number, y: number) {
     this.polygon(material, [[x0, y, z0], [x1, y, z0], [x1, y, z1], [x0, y, z1]]);
+  }
+
+  // A flat horizontal area of any outline, concave included: corners [x, z]
+  // in order, either way round.
+  floor(material: string, outline: [number, number][], y: number) {
+    const contour = outline.map(([x, z]) => new Vector2(x, z));
+    for (const [a, b, c] of ShapeUtils.triangulateShape(contour, [])) {
+      const pa = outline[a];
+      const pb = outline[b];
+      const pc = outline[c];
+      // Faces up when the corners run anticlockwise seen from above, which
+      // in (x, z) is a negative signed area.
+      const area = (pb[0] - pa[0]) * (pc[1] - pa[1]) - (pc[0] - pa[0]) * (pb[1] - pa[1]);
+      const tri = area < 0 ? [pa, pb, pc] : [pa, pc, pb];
+      this.polygon(material, tri.map(([x, z]): Vec3 => [x, y, z]));
+    }
+  }
+
+  // A box of the given thickness standing on the line from a to b ([x, z]),
+  // between heights y0 and y1, in any direction.
+  wall(material: string, a: [number, number], b: [number, number], y0: number, y1: number, thickness: number) {
+    const dx = b[0] - a[0];
+    const dz = b[1] - a[1];
+    const length = Math.hypot(dx, dz) || 1;
+    // Half-thickness offset to the left and right of the line.
+    const ox = (-dz / length) * (thickness / 2);
+    const oz = (dx / length) * (thickness / 2);
+    const corners: [number, number][] = [
+      [a[0] - ox, a[1] - oz],
+      [b[0] - ox, b[1] - oz],
+      [b[0] + ox, b[1] + oz],
+      [a[0] + ox, a[1] + oz],
+    ];
+    for (let i = 0; i < 4; i++) {
+      const [x0, z0] = corners[i];
+      const [x1, z1] = corners[(i + 1) % 4];
+      this.polygon(material, [[x0, y0, z0], [x1, y0, z1], [x1, y1, z1], [x0, y1, z0]]);
+      this.polygon(material, [[x1, y0, z1], [x0, y0, z0], [x0, y1, z0], [x1, y1, z1]]);
+    }
+    this.floor(material, corners, y1);
+  }
+
+  // A thin square bar between two points in space, at any angle (wires,
+  // leaning posts). Only the four long sides are drawn.
+  bar(material: string, from: Vec3, to: Vec3, thickness: number) {
+    const d: Vec3 = [to[0] - from[0], to[1] - from[1], to[2] - from[2]];
+    const length = Math.hypot(...d) || 1;
+    const dir: Vec3 = [d[0] / length, d[1] / length, d[2] / length];
+    // Any vector not parallel to the bar, to build two perpendicular axes.
+    const helper: Vec3 = Math.abs(dir[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0];
+    const cross = (a: Vec3, b: Vec3): Vec3 => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+    const norm = (a: Vec3): Vec3 => {
+      const l = Math.hypot(...a) || 1;
+      return [a[0] / l, a[1] / l, a[2] / l];
+    };
+    const p = norm(cross(dir, helper));
+    const q = norm(cross(dir, p));
+    const h = thickness / 2;
+    const offsets: [number, number][] = [[h, h], [-h, h], [-h, -h], [h, -h]];
+    const at = (base: Vec3, [a, b]: [number, number]): Vec3 => [
+      base[0] + p[0] * a + q[0] * b,
+      base[1] + p[1] * a + q[1] * b,
+      base[2] + p[2] * a + q[2] * b,
+    ];
+    for (let i = 0; i < 4; i++) {
+      const o0 = offsets[i];
+      const o1 = offsets[(i + 1) % 4];
+      this.polygon(material, [at(from, o0), at(to, o0), at(to, o1), at(from, o1)]);
+    }
   }
 
   // Axis-aligned box from its centre and size. The underside is left out

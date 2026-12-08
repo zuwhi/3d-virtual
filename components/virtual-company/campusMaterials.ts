@@ -34,12 +34,21 @@ function paint(size: number, seed: number, painter: Painter): HTMLCanvasElement 
   return canvas;
 }
 
+// One texture per canvas; materials that tile it at other sizes get copies
+// sharing its image, so each canvas is uploaded to the GPU only once.
+const canvasTextures = new WeakMap<HTMLCanvasElement, Texture>();
+
 function texture(canvas: HTMLCanvasElement, tileX: number, tileY: number, color = true): Texture {
-  const result = new CanvasTexture(canvas);
-  result.wrapS = RepeatWrapping;
-  result.wrapT = RepeatWrapping;
+  let base = canvasTextures.get(canvas);
+  if (!base) {
+    base = new CanvasTexture(canvas);
+    base.wrapS = RepeatWrapping;
+    base.wrapT = RepeatWrapping;
+    base.anisotropy = 8;
+    canvasTextures.set(canvas, base);
+  }
+  const result = base.clone();
   result.repeat.set(1 / tileX, 1 / tileY);
-  result.anisotropy = 8;
   if (color) result.colorSpace = SRGBColorSpace;
   return result;
 }
@@ -110,15 +119,76 @@ const slabs: Painter = (context, size, random) => {
   context.fillRect(0, 0, 2, size);
 };
 
-// Glazed canopy panels: tinted glass in a pale frame.
-const framedGlass: Painter = (context, size) => {
-  context.fillStyle = "#e9eef3";
+// Solar module: dark cells in a silver frame, split into a 6 x 10 grid.
+const solarCells: Painter = (context, size) => {
+  context.fillStyle = "#c9d0d8";
   context.fillRect(0, 0, size, size);
-  const gradient = context.createLinearGradient(0, 0, size, size);
-  gradient.addColorStop(0, "#7d9cc4");
-  gradient.addColorStop(1, "#56779f");
-  context.fillStyle = gradient;
-  context.fillRect(5, 5, size - 10, size - 10);
+  context.fillStyle = "#1c2b55";
+  context.fillRect(3, 3, size - 6, size - 6);
+  context.strokeStyle = "rgba(140,165,210,0.45)";
+  context.lineWidth = 1;
+  for (let i = 1; i < 6; i++) {
+    const x = 3 + ((size - 6) * i) / 6;
+    context.beginPath();
+    context.moveTo(x, 3);
+    context.lineTo(x, size - 3);
+    context.stroke();
+  }
+  for (let i = 1; i < 10; i++) {
+    const y = 3 + ((size - 6) * i) / 10;
+    context.beginPath();
+    context.moveTo(3, y);
+    context.lineTo(size - 3, y);
+    context.stroke();
+  }
+};
+
+// Weathered precast concrete: grey grain, rain streaks running down from
+// the top, and dirt darkening the top edge.
+const weatheredConcrete: Painter = (context, size, random) => {
+  speckle(176, 26, 7000)(context, size, random);
+  for (let i = 0; i < 70; i++) {
+    context.fillStyle = `rgba(30,30,28,${0.03 + random() * 0.07})`;
+    const x = random() * size;
+    context.fillRect(x, 0, 1 + random() * 4, size * (0.3 + random() * 0.7));
+  }
+  for (let i = 0; i < 10; i++) {
+    context.fillStyle = `rgba(235,235,230,${0.04 + random() * 0.05})`;
+    context.beginPath();
+    context.arc(random() * size, random() * size, 12 + random() * 30, 0, Math.PI * 2);
+    context.fill();
+  }
+  const dirt = context.createLinearGradient(0, 0, 0, size * 0.25);
+  dirt.addColorStop(0, "rgba(20,20,18,0.28)");
+  dirt.addColorStop(1, "rgba(20,20,18,0)");
+  context.fillStyle = dirt;
+  context.fillRect(0, 0, size, size * 0.25);
+};
+
+// Rubble-stone footing: dark rounded stones set in mortar.
+const rubbleStone: Painter = (context, size, random) => {
+  context.fillStyle = "#6e6d68";
+  context.fillRect(0, 0, size, size);
+  for (let i = 0; i < 90; i++) {
+    const v = 55 + random() * 70;
+    context.fillStyle = `rgb(${v},${v},${v - 4})`;
+    context.strokeStyle = "rgba(25,25,22,0.6)";
+    context.lineWidth = 1.5;
+    context.beginPath();
+    context.ellipse(random() * size, random() * size, 7 + random() * 11, 5 + random() * 8, random() * Math.PI, 0, Math.PI * 2);
+    context.fill();
+    context.stroke();
+  }
+};
+
+// Railing panel: dark vertical bars between a top and a bottom rail, on a
+// transparent background.
+const railing: Painter = (context, size) => {
+  context.clearRect(0, 0, size, size);
+  context.fillStyle = "rgba(58,64,74,1)";
+  for (let x = 2; x < size; x += size / 8) context.fillRect(x, 0, 3, size);
+  context.fillRect(0, 0, size, 5);
+  context.fillRect(0, size - 5, size, 5);
 };
 
 // Chain-link style fence panel on a transparent background.
@@ -133,6 +203,25 @@ const mesh: Painter = (context, size) => {
     context.moveTo(i + size, 0);
     context.lineTo(i, size);
     context.stroke();
+  }
+};
+
+// Face brick in stretcher bond: orange-red bricks of slightly varying tone
+// in pale mortar. 4 bricks across and 8 courses down.
+const bricks: Painter = (context, size, random) => {
+  context.fillStyle = "#d8d0c6";
+  context.fillRect(0, 0, size, size);
+  const rows = 8;
+  const columns = 4;
+  const height = size / rows;
+  const width = size / columns;
+  for (let row = 0; row < rows; row++) {
+    const offset = row % 2 ? width / 2 : 0;
+    for (let column = -1; column < columns; column++) {
+      const tone = random();
+      context.fillStyle = `rgb(${184 + tone * 28},${96 + tone * 22},${66 + tone * 16})`;
+      context.fillRect(column * width + offset + 1, row * height + 1, width - 2, height - 2);
+    }
   }
 };
 
@@ -189,8 +278,9 @@ function createMaterials(): Record<string, Material> {
 
   return {
     // Roofs
-    roofBlue: sheetMetal("#3a78bd"),
-    roofLightBlue: sheetMetal("#5a97d4"),
+    // Bright sky-blue sheet, as on every roof in the render and drone photo.
+    roofBlue: sheetMetal("#3790d4"),
+    roofLightBlue: sheetMetal("#58ade6"),
     roofDark: new MeshStandardMaterial({
       color: "#39404d",
       map: texture(tileCanvas, 4, 0.45),
@@ -198,8 +288,29 @@ function createMaterials(): Record<string, Material> {
       metalness: 0.1,
       side: DoubleSide,
     }),
+    // Hipped roofs: navy (main office, courtyard office) and grey (Mabes).
+    roofNavy: new MeshStandardMaterial({
+      color: "#2f3f86",
+      map: texture(tileCanvas, 4, 0.45),
+      roughness: 0.6,
+      metalness: 0.25,
+      side: DoubleSide,
+    }),
+    roofGrey: new MeshStandardMaterial({
+      color: "#7a8089",
+      map: texture(tileCanvas, 4, 0.45),
+      roughness: 0.8,
+      metalness: 0.1,
+      side: DoubleSide,
+    }),
+    solar: new MeshStandardMaterial({
+      map: texture(paint(64, 29, solarCells), 1.05, 1.75),
+      roughness: 0.22,
+      metalness: 0.6,
+      envMapIntensity: 1.2,
+    }),
     // Walls
-    cladBlue: cladding("#4b83c2"),
+    cladBlue: cladding("#2f74c4"),
     cladWhite: cladding("#e9edf1"),
     render: new MeshStandardMaterial({ color: "#f1f2f3", map: texture(concreteCanvas, 5, 5), roughness: 0.9 }),
     renderGrey: new MeshStandardMaterial({ color: "#c9cdd3", map: texture(concreteCanvas, 5, 5), roughness: 0.9 }),
@@ -217,20 +328,11 @@ function createMaterials(): Record<string, Material> {
     glass: new MeshStandardMaterial({ color: "#27405c", roughness: 0.06, metalness: 0.85, envMapIntensity: 1.5 }),
     // Translucent sheet in roofs and high window bands.
     polycarbonate: new MeshStandardMaterial({
-      color: "#e8f0f6",
+      color: "#cfe2f2",
       roughness: 0.3,
       metalness: 0.05,
-      emissive: "#bcd0e2",
-      emissiveIntensity: 0.25,
-    }),
-    canopyGlass: new MeshStandardMaterial({
-      map: texture(paint(64, 27, framedGlass), 1.5, 1.5),
-      roughness: 0.15,
-      metalness: 0.5,
-      envMapIntensity: 1.3,
-      transparent: true,
-      opacity: 0.86,
-      side: DoubleSide,
+      emissive: "#a9c6e0",
+      emissiveIntensity: 0.12,
     }),
     door: painted("#2f5486", 0.5, 0.3),
     // Trim and structure
@@ -239,6 +341,9 @@ function createMaterials(): Record<string, Material> {
     steel: painted("#8d97a5", 0.45, 0.6),
     dark: painted("#2a303a", 0.5, 0.4),
     yellow: painted("#f2b705", 0.6),
+    // Light fittings and the exit sign inside buildings.
+    lamp: new MeshStandardMaterial({ color: "#ffffff", emissive: "#fff6e0", emissiveIntensity: 1.6, roughness: 0.4 }),
+    lampGreen: new MeshStandardMaterial({ color: "#16a34a", emissive: "#22c55e", emissiveIntensity: 1.2, roughness: 0.4 }),
     // Ground
     yard: new MeshStandardMaterial({ color: "#d9dcdf", map: texture(paint(256, 28, slabs), 6, 6), roughness: 0.95 }),
     asphalt: new MeshStandardMaterial({ color: "#9aa0a9", map: texture(asphaltCanvas, 5, 5), roughness: 0.97 }),
@@ -246,12 +351,34 @@ function createMaterials(): Record<string, Material> {
     grass: new MeshStandardMaterial({ color: "#78b85d", map: texture(grassCanvas, 7, 7), roughness: 1 }),
     farmland: new MeshStandardMaterial({ color: "#8fc06c", map: texture(grassCanvas, 30, 30), roughness: 1 }),
     roadPaint: painted("#f5f6f7", 0.8),
+    linePaint: painted("#f2c21b", 0.8),
+    water: new MeshStandardMaterial({ color: "#4d7f94", roughness: 0.12, metalness: 0.3, envMapIntensity: 1.4 }),
     fenceMesh: new MeshStandardMaterial({
       map: texture(paint(64, 2, mesh), 0.6, 0.6),
       transparent: true,
       alphaTest: 0.35,
       side: DoubleSide,
       roughness: 0.6,
+      metalness: 0.5,
+    }),
+    // Boundary wall.
+    wallConcrete: new MeshStandardMaterial({
+      color: "#a3a39c",
+      map: texture(paint(256, 31, weatheredConcrete), 3.6, 2.4),
+      roughness: 0.95,
+    }),
+    rubble: new MeshStandardMaterial({ map: texture(paint(128, 32, rubbleStone), 0.9, 0.9), roughness: 1 }),
+    wire: painted("#3a3c40", 0.4, 0.7),
+    // Side gate and monument.
+    brick: new MeshStandardMaterial({ map: texture(paint(128, 33, bricks), 0.92, 0.6), roughness: 0.9 }),
+    gateBlue: painted("#1f78d1", 0.45, 0.35),
+    navy: painted("#1e3767", 0.5, 0.2),
+    railing: new MeshStandardMaterial({
+      map: texture(paint(64, 3, railing), 1.0, 1.5),
+      transparent: true,
+      alphaTest: 0.4,
+      side: DoubleSide,
+      roughness: 0.5,
       metalness: 0.5,
     }),
     groundShade: new MeshBasicMaterial({
@@ -271,7 +398,11 @@ const tinted = new Map<string, Material>();
 // colour: "#rrggbb" is matte ground in that colour (a field), and
 // "gloss:#rrggbb" is glossy paint (a car body).
 export function getMaterial(name: string): Material {
-  materials ??= createMaterials();
+  if (!materials) {
+    materials = createMaterials();
+    // Named, so they can be told apart when inspecting the scene.
+    for (const [key, material] of Object.entries(materials)) material.name = key;
+  }
   const named = materials[name];
   if (named) return named;
   const gloss = name.startsWith("gloss:#");
@@ -283,6 +414,7 @@ export function getMaterial(name: string): Material {
     material = gloss
       ? new MeshStandardMaterial({ color: name.slice(6), roughness: 0.35, metalness: 0.55 })
       : new MeshStandardMaterial({ color: name, map: farmland.map, roughness: 1 });
+    material.name = name;
     tinted.set(name, material);
   }
   return material;

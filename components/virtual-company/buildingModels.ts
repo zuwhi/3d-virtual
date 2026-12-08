@@ -1,8 +1,8 @@
-import { gableRise, type BuildingData } from "@/lib/virtual-company/buildings";
+import { gableRise, type BuildingData, type RoofColor, type SolarLayout } from "@/lib/virtual-company/buildings";
 import { GROUND_SHADE_WIDTH } from "./campusMaterials";
 import { ModelBuilder, type ModelPart, type Vec3 } from "./meshBuilder";
 
-// Exterior models for the three kinds of building. Each function adds faces
+// Exterior models for each kind of building. Each function adds faces
 // to a ModelBuilder in the building's own frame: origin at the centre of the
 // footprint on the ground, north -z, south +z.
 
@@ -67,6 +67,67 @@ interface HallOptions {
   glazed: boolean;
   // Leave the south gable end plain (something is built against it).
   plainSouth: boolean;
+  // Roof slopes carrying solar panels, in the hall's own frame.
+  solar?: "east" | "west" | "both" | "grid";
+}
+
+// Solar arrays on one roof slope of a bay. `side` is +1 for the east slope,
+// -1 for the west. Panels sit 12 cm proud of the sheet, in strips running
+// along the ridge with walkways between them, or in separate blocks.
+function addSolar(
+  m: ModelBuilder,
+  mid: number,
+  side: 1 | -1,
+  halfBay: number,
+  ridge: number,
+  slope: number,
+  halfD: number,
+  blocks: boolean,
+) {
+  const lift = 0.12;
+  const from = Math.max(halfBay * 0.12, 1.4);
+  const to = halfBay * 0.9;
+  const across = to - from;
+  // Strips across the slope, about 6 m each with a 0.8 m walkway.
+  const strips = Math.max(1, Math.round(across / 6.5));
+  const stripWidth = (across - (strips - 1) * 0.8) / strips;
+  // Along the ridge: long runs broken every 20 m, or 6 m blocks.
+  const runLength = blocks ? 6 : 20;
+  const runGap = blocks ? 2.5 : 1;
+  const usable = halfD * 2 - 3;
+  const runs = Math.max(1, Math.round((usable + runGap) / (runLength + runGap)));
+  const length = (usable - (runs - 1) * runGap) / runs;
+
+  for (let strip = 0; strip < strips; strip++) {
+    const d0 = from + strip * (stripWidth + 0.8);
+    const d1 = d0 + stripWidth;
+    const highX = mid + side * d0;
+    const lowX = mid + side * d1;
+    const highY = ridge - slope * d0 + lift;
+    const lowY = ridge - slope * d1 + lift;
+    for (let run = 0; run < runs; run++) {
+      const z0 = -halfD + 1.5 + run * (length + runGap);
+      const z1 = z0 + length;
+      m.polygon(
+        "solar",
+        side === 1
+          ? [[lowX, lowY, z1], [lowX, lowY, z0], [highX, highY, z0], [highX, highY, z1]]
+          : [[lowX, lowY, z0], [lowX, lowY, z1], [highX, highY, z1], [highX, highY, z0]],
+      );
+    }
+  }
+}
+
+// Yellow walkway line painted on the ground round a building, as in the
+// render.
+function walkwayLine(m: ModelBuilder, halfW: number, halfD: number) {
+  const y = 0.035;
+  const o = 1.1;
+  const t = 0.14;
+  m.top("linePaint", -halfW - o - t, halfW + o + t, halfD + o, halfD + o + t, y);
+  m.top("linePaint", -halfW - o - t, halfW + o + t, -halfD - o - t, -halfD - o, y);
+  m.top("linePaint", halfW + o, halfW + o + t, -halfD - o, halfD + o, y);
+  m.top("linePaint", -halfW - o - t, -halfW - o, -halfD - o, halfD + o, y);
 }
 
 // Steel portal-frame hall with its ridges along z and the bays side by side
@@ -163,11 +224,17 @@ function addHall(m: ModelBuilder, o: HallOptions) {
     m.polygon("trimBlue", [[mid, ridge - board, roofNorth], [westX, westY - board, roofNorth], [westX, westY, roofNorth], [mid, ridge, roofNorth]]);
     m.polygon("trimBlue", [[eastX, eastY - board, roofNorth], [mid, ridge - board, roofNorth], [mid, ridge, roofNorth], [eastX, eastY, roofNorth]]);
 
-    // Translucent roof sheets, lifted a few centimetres off the slope.
-    const sheets = Math.max(1, Math.floor(depth / 9));
+    // Solar panels, then translucent roof sheets on the bare slopes.
+    const solarOn = (side: 1 | -1) =>
+      o.solar === "both" || o.solar === "grid" || (o.solar === "east" && side === 1) || (o.solar === "west" && side === -1);
+    for (const side of [1, -1] as const) {
+      if (solarOn(side)) addSolar(m, mid, side, bayWidth / 2, ridge, slope, halfD, o.solar === "grid");
+    }
+    const sheets = Math.max(1, Math.floor(depth / 14));
     for (let i = 0; i < sheets; i++) {
       const z = -halfD + (depth * (i + 0.5)) / sheets;
       for (const side of [1, -1] as const) {
+        if (solarOn(side)) continue;
         const lowX = mid + side * (bayWidth / 2) * 0.82;
         const highX = mid + side * (bayWidth / 2) * 0.2;
         const lowY = ridge - slope * (bayWidth / 2) * 0.82 + 0.05;
@@ -182,11 +249,11 @@ function addHall(m: ModelBuilder, o: HallOptions) {
     }
 
     // Ridge ventilator: a raised louvred monitor with its own small roof.
-    const ventHalf = Math.min(1.1, bayWidth * 0.09);
+    const ventHalf = Math.min(2, Math.max(0.5, bayWidth * 0.045));
     const ventSouth = halfD - 2.5;
     const ventNorth = -halfD + 2.5;
     const ventBase = ridge - slope * ventHalf;
-    const ventEave = ventBase + 0.7;
+    const ventEave = ventBase + Math.max(0.7, ventHalf * 0.55);
     const ventRidge = ventEave + 0.35;
     m.east("louvre", ventNorth, ventSouth, ventBase, ventEave, mid + ventHalf);
     m.west("louvre", ventNorth, ventSouth, ventBase, ventEave, mid - ventHalf);
@@ -233,10 +300,33 @@ function addHall(m: ModelBuilder, o: HallOptions) {
       // Personnel door with a lamp over it.
       wallOpening(m, "door", doorX, 0.95, 2.15, wallZ, facing);
       m.box("yellow", [doorX, 2.65, wallZ + facing * 0.16], [0.5, 0.2, 0.12]);
+
+      // White pilasters up the gable wall about every 4.5 m, with a small
+      // window between each pair, kept clear of the openings.
+      const clear = (x: number, halfWidth: number) =>
+        (!hasShutter || Math.abs(x - mid) > shutterWidth / 2 + 0.4 + halfWidth) && Math.abs(x - doorX) > 0.9 + halfWidth;
+      const panels = Math.max(2, Math.round(bayWidth / 4.5));
+      const pitch = bayWidth / panels;
+      for (let i = 1; i < panels; i++) {
+        const x = x0 + i * pitch;
+        if (clear(x, 0.16)) {
+          m.box("white", [x, (height + PLINTH) / 2, wallZ + facing * 0.08], [0.32, height - PLINTH, 0.14]);
+        }
+      }
+      if (height >= 5) {
+        for (let i = 0; i < panels; i++) {
+          const x = x0 + (i + 0.5) * pitch;
+          if (pitch < 2.2 || !clear(x, 0.7)) continue;
+          const face = facing === 1 ? "south" : "north";
+          m[face]("glass", x - 0.6, x + 0.6, 2.3, 3.1, wallZ + facing * 0.06);
+          m.box("white", [x, 2.25, wallZ + facing * 0.1], [1.4, 0.1, 0.16]);
+        }
+      }
     }
   }
 
   groundShade(m, halfW + 0.09, halfD + 0.09);
+  walkwayLine(m, halfW, halfD);
 }
 
 interface BlockOptions {
@@ -248,6 +338,11 @@ interface BlockOptions {
   wall: string;
   // Main entrance with a canopy on the south side.
   entrance: boolean;
+  // Hipped roof covering, and the cap of a flat roof.
+  roofMaterial?: string;
+  flatTop?: string;
+  // Pale roof-light panel in the middle of a flat roof.
+  rooflight?: boolean;
 }
 
 // Office block: rendered walls with a ribbon window on every floor.
@@ -330,27 +425,32 @@ function addBlock(m: ModelBuilder, o: BlockOptions) {
     const ridgeHalf = Math.max(0, eaveW - eaveD);
     // Soffit and fascia under the eaves.
     m.box("white", [0, height + 0.16, 0], [eaveW * 2, 0.32, eaveD * 2], true);
-    m.polygon("roofDark", [[-eaveW, eaveY, eaveD], [eaveW, eaveY, eaveD], [ridgeHalf, ridgeY, 0], [-ridgeHalf, ridgeY, 0]]);
-    m.polygon("roofDark", [[eaveW, eaveY, -eaveD], [-eaveW, eaveY, -eaveD], [-ridgeHalf, ridgeY, 0], [ridgeHalf, ridgeY, 0]]);
-    m.polygon("roofDark", [[eaveW, eaveY, eaveD], [eaveW, eaveY, -eaveD], [ridgeHalf, ridgeY, 0]]);
-    m.polygon("roofDark", [[-eaveW, eaveY, -eaveD], [-eaveW, eaveY, eaveD], [-ridgeHalf, ridgeY, 0]]);
+    const cover = o.roofMaterial ?? "roofDark";
+    m.polygon(cover, [[-eaveW, eaveY, eaveD], [eaveW, eaveY, eaveD], [ridgeHalf, ridgeY, 0], [-ridgeHalf, ridgeY, 0]]);
+    m.polygon(cover, [[eaveW, eaveY, -eaveD], [-eaveW, eaveY, -eaveD], [-ridgeHalf, ridgeY, 0], [ridgeHalf, ridgeY, 0]]);
+    m.polygon(cover, [[eaveW, eaveY, eaveD], [eaveW, eaveY, -eaveD], [ridgeHalf, ridgeY, 0]]);
+    m.polygon(cover, [[-eaveW, eaveY, -eaveD], [-eaveW, eaveY, eaveD], [-ridgeHalf, ridgeY, 0]]);
     // Ridge capping.
     if (ridgeHalf > 0) m.box("dark", [0, ridgeY + 0.04, 0], [ridgeHalf * 2 + 0.3, 0.18, 0.4]);
   } else {
     // Flat roof behind a parapet.
     m.box(wall, [0, height + 0.3, 0], [width + 0.24, 0.6, depth + 0.24]);
-    m.box("dark", [0, height + 0.64, 0], [width + 0.4, 0.1, depth + 0.4], true);
+    m.box(o.flatTop ?? "dark", [0, height + 0.64, 0], [width + 0.4, 0.1, depth + 0.4], true);
+    if (o.rooflight) m.box("white", [0, height + 0.72, 0], [width * 0.55, 0.08, depth * 0.5]);
   }
 
   if (o.entrance) {
-    // Canopy on two columns over glass doors, up a broad step.
+    // Flat white portico on columns over glass doors, up a broad step.
     const canopyWidth = Math.min(10, width * 0.34);
     const reach = Math.min(4.5, canopyWidth * 0.5);
     const canopyY = Math.min(3.3, height - 0.8);
     const doorTop = canopyY - 0.5;
     m.box("concrete", [0, 0.12, halfD + reach / 2 + 0.3], [canopyWidth + 1.5, 0.24, reach + 0.6]);
-    m.box("dark", [0, canopyY, halfD + reach / 2], [canopyWidth, 0.34, reach], true);
-    for (const x of [-canopyWidth / 2 + 0.5, canopyWidth / 2 - 0.5]) {
+    m.box("white", [0, canopyY, halfD + reach / 2], [canopyWidth, 0.34, reach], true);
+    m.box("dark", [0, canopyY - 0.2, halfD + reach / 2], [canopyWidth - 0.2, 0.06, reach - 0.2], true);
+    const columns = canopyWidth > 8 ? 4 : 2;
+    for (let i = 0; i < columns; i++) {
+      const x = -canopyWidth / 2 + 0.5 + ((canopyWidth - 1) * i) / (columns - 1);
       m.box("white", [x, (canopyY + 0.24) / 2, halfD + reach - 0.5], [0.4, canopyY - 0.24, 0.4]);
     }
     const doorWidth = Math.min(3.2, canopyWidth * 0.45);
@@ -363,6 +463,123 @@ function addBlock(m: ModelBuilder, o: BlockOptions) {
   }
 
   groundShade(m, halfW + 0.1, halfD + 0.1);
+}
+
+// Barrel vault over the lane between two halls: a segmental arch of blue
+// sheet springing from the hall eaves, with white ribs, open underneath.
+function addVault(m: ModelBuilder, width: number, depth: number, spring: number) {
+  const halfW = width / 2;
+  const halfD = depth / 2;
+  const rise = Math.min(width * 0.45, 3.2);
+  const segments = 10;
+  const arch = (radiusOffset: number) =>
+    Array.from({ length: segments + 1 }, (_, i) => {
+      const angle = (Math.PI * i) / segments;
+      return [-(halfW + radiusOffset) * Math.cos(angle), spring + (rise + radiusOffset) * Math.sin(angle)] as const;
+    });
+  const shell = arch(0);
+  const ribs = arch(0.06);
+
+  const strip = (material: string, points: readonly (readonly [number, number])[], z0: number, z1: number) => {
+    for (let i = 0; i < segments; i++) {
+      const [xa, ya] = points[i];
+      const [xb, yb] = points[i + 1];
+      m.polygon(material, [[xb, yb, z1], [xb, yb, z0], [xa, ya, z0], [xa, ya, z1]]);
+    }
+  };
+  strip("roofLightBlue", shell, -halfD, halfD);
+  const count = Math.max(2, Math.round(depth / 2.4));
+  for (let i = 0; i <= count; i++) {
+    const z = -halfD + (depth * i) / count;
+    strip("white", ribs, Math.max(-halfD, z - 0.14), Math.min(halfD, z + 0.14));
+  }
+  // Gutters along the springing line on both sides.
+  for (const x of [-halfW + 0.15, halfW - 0.15]) {
+    m.box("trimBlue", [x, spring - 0.1, 0], [0.3, 0.22, depth], true);
+  }
+}
+
+// Office wrapped round courtyards: two full-depth side wings and cross wings
+// between them, each a flat-roofed block with ribbon windows and a coloured
+// roof cap. Courts are lawns.
+function addCourtyard(
+  m: ModelBuilder,
+  width: number,
+  depth: number,
+  height: number,
+  storeys: number,
+  courts: number,
+  roofMaterial: string,
+) {
+  const wing = Math.min(7, width * 0.3);
+  const crossWings = courts + 1;
+  const court = (depth - crossWings * wing) / courts;
+  const block = (cx: number, cz: number, w: number, d: number, entrance: boolean) => {
+    m.setOrigin(cx, 0, cz);
+    addBlock(m, { width: w, depth: d, height, storeys, roof: "flat", wall: "render", entrance, flatTop: roofMaterial });
+  };
+  block(-width / 2 + wing / 2, 0, wing, depth, false);
+  block(width / 2 - wing / 2, 0, wing, depth, false);
+  for (let i = 0; i < crossWings; i++) {
+    const cz = -depth / 2 + wing / 2 + i * (wing + court);
+    block(0, cz, width - 2 * wing, wing, i === crossWings - 1);
+  }
+  m.setOrigin(0, 0, 0);
+  for (let i = 0; i < courts; i++) {
+    const z0 = -depth / 2 + wing + i * (wing + court);
+    m.top("grass", -width / 2 + wing, width / 2 - wing, z0, z0 + court, 0.06);
+  }
+}
+
+// Water treatment: open concrete basins in a 2 x 3 grid and a pump shed at
+// the south end.
+function addTreatment(m: ModelBuilder, width: number, depth: number) {
+  const halfW = width / 2;
+  const halfD = depth / 2;
+  const shedDepth = 4;
+  const basinZ0 = -halfD + 0.4;
+  const basinZ1 = halfD - shedDepth - 0.8;
+  const cols = 2;
+  const rows = 3;
+  const cellW = (width - 0.8) / cols;
+  const cellD = (basinZ1 - basinZ0) / rows;
+  const wallH = 1.2;
+  m.top("concrete", -halfW, halfW, -halfD, halfD, 0.04);
+  for (let c = 0; c < cols; c++) {
+    for (let r = 0; r < rows; r++) {
+      const x0 = -halfW + 0.4 + c * cellW;
+      const z0 = basinZ0 + r * cellD;
+      m.top("water", x0 + 0.2, x0 + cellW - 0.2, z0 + 0.2, z0 + cellD - 0.2, wallH - 0.3);
+      m.box("concrete", [x0 + cellW / 2, wallH / 2, z0 + 0.1], [cellW, wallH, 0.2]);
+      m.box("concrete", [x0 + cellW / 2, wallH / 2, z0 + cellD - 0.1], [cellW, wallH, 0.2]);
+      m.box("concrete", [x0 + 0.1, wallH / 2, z0 + cellD / 2], [0.2, wallH, cellD]);
+      m.box("concrete", [x0 + cellW - 0.1, wallH / 2, z0 + cellD / 2], [0.2, wallH, cellD]);
+    }
+  }
+  // Handrail round the basins.
+  m.box("yellow", [0, wallH + 0.9, basinZ0], [width - 0.8, 0.06, 0.06], true);
+  m.box("yellow", [0, wallH + 0.9, basinZ1], [width - 0.8, 0.06, 0.06], true);
+  // Pump shed.
+  const shedZ = halfD - shedDepth / 2;
+  m.box("cladBlue", [0, 1.6, shedZ], [width - 1, 3.2, shedDepth]);
+  m.polygon("roofLightBlue", [[-halfW, 3.2, halfD + 0.3], [halfW, 3.2, halfD + 0.3], [halfW, 3.7, halfD - shedDepth - 0.3], [-halfW, 3.7, halfD - shedDepth - 0.3]]);
+  m.south("door", -0.6, 0.6, 0.1, 2.2, halfD - 0.48);
+  groundShade(m, halfW, halfD);
+}
+
+// Open canopy: a flat white roof with a fascia, on two rows of steel posts.
+function addCanopy(m: ModelBuilder, width: number, depth: number, height: number) {
+  const halfW = width / 2;
+  const halfD = depth / 2;
+  m.box("white", [0, height + 0.2, 0], [width + 0.6, 0.4, depth + 0.6], true);
+  m.box("steel", [0, height - 0.05, 0], [width - 0.4, 0.1, depth - 0.4], true);
+  const posts = Math.max(2, Math.round(depth / 4.5));
+  for (let i = 0; i <= posts; i++) {
+    const z = -halfD + 0.3 + ((depth - 0.6) * i) / posts;
+    for (const x of [-halfW + 0.3, halfW - 0.3]) m.box("steel", [x, height / 2, z], [0.18, height, 0.18]);
+  }
+  m.top("concrete", -halfW, halfW, -halfD, halfD, 0.05);
+  groundShade(m, halfW + 0.3, halfD + 0.3);
 }
 
 // Guard post: glazed all round under an oversailing flat roof.
@@ -385,6 +602,17 @@ function addKiosk(m: ModelBuilder, width: number, depth: number, height: number)
 
 const CLADDING = { blue: "cladBlue", white: "cladWhite" } as const;
 const ROOFING = { blue: "roofBlue", lightBlue: "roofLightBlue" } as const;
+const ROOF_COLORS: Record<RoofColor, string> = { dark: "roofDark", navy: "roofNavy", grey: "roofGrey", white: "white" };
+
+// Solar layout in the hall's own frame: a hall with its ridge along x is
+// built with its ridge along z and turned, so its east slope faces north.
+function localSolar(solar: SolarLayout | undefined, ridge: "x" | "z"): HallOptions["solar"] {
+  if (!solar || solar === "both" || solar === "grid") return solar;
+  if (ridge === "z") return solar === "east" || solar === "west" ? solar : undefined;
+  if (solar === "north") return "east";
+  if (solar === "south") return "west";
+  return undefined;
+}
 
 // A hall whose ridges run along x is the standard hall turned a quarter
 // turn. Returns that rotation so the caller can apply it.
@@ -412,6 +640,7 @@ export function buildBuildingModel(building: BuildingData): ModelPart[] {
       roof: ROOFING[style.roof],
       glazed: style.glazed ?? false,
       plainSouth: office > 0,
+      solar: localSolar(style.solar, style.ridge),
     });
     if (office > 0) {
       // Two-storey office built against the door end of the hall.
@@ -435,7 +664,18 @@ export function buildBuildingModel(building: BuildingData): ModelPart[] {
       roof: style.roof,
       wall: "render",
       entrance: true,
+      roofMaterial: ROOF_COLORS[style.roofColor ?? "dark"],
+      flatTop: style.roofColor ? ROOF_COLORS[style.roofColor] : undefined,
+      rooflight: style.rooflight,
     });
+  } else if (style.kind === "canopy") {
+    addCanopy(m, width, depth, height);
+  } else if (style.kind === "courtyard") {
+    addCourtyard(m, width, depth, height, style.storeys, style.courts, ROOF_COLORS[style.roofColor ?? "navy"]);
+  } else if (style.kind === "vault") {
+    addVault(m, width, depth, height);
+  } else if (style.kind === "treatment") {
+    addTreatment(m, width, depth);
   } else {
     addKiosk(m, width, depth, height);
   }

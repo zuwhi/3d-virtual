@@ -1,13 +1,17 @@
+import { spread } from "./buildings";
+import { SITE_OUTLINE } from "./siteLayout";
+
 // Site coordinates are in metres: x runs west -> east, z runs north -> south
 // (the front gate is on the south side). The origin is the north-west corner
 // of the main row of production halls.
 
-// The fenced company grounds.
+// The box around the fenced company grounds (the fence itself is the
+// polygon SITE_OUTLINE in siteLayout.ts).
 export const SITE = {
-  minX: -68,
-  maxX: 196,
-  minZ: -104,
-  maxZ: 156,
+  minX: Math.min(...SITE_OUTLINE.map(([x]) => x)),
+  maxX: Math.max(...SITE_OUTLINE.map(([x]) => x)),
+  minZ: Math.min(...SITE_OUTLINE.map(([, z]) => z)),
+  maxZ: Math.max(...SITE_OUTLINE.map(([, z]) => z)),
 } as const;
 
 export const SITE_CENTER = [
@@ -15,35 +19,23 @@ export const SITE_CENTER = [
   (SITE.minZ + SITE.maxZ) / 2,
 ] as const;
 
-// The visitor, at human scale.
-export const PLAYER = {
-  walkSpeed: 5.5,
-  sprintSpeed: 11,
-  acceleration: 10,
-  turnSharpness: 12,
-  radius: 0.5,
-  eyeHeight: 1.65,
-  // On the gate road just inside the front gate, facing north into the site.
-  start: [88.5, 150] as const,
-  startYaw: 0,
-};
-
+// The free camera the campus is explored with.
 export const CAMERA = {
   fov: 60,
+  // Starts high over the main gate, looking north over the site.
+  start: spread(165.5, 207),
+  startHeight: 55,
+  startYaw: 0,
+  startPitch: -0.55,
   // Radians of rotation per pixel of mouse movement.
   lookSensitivity: 0.0026,
   // Radians per second when turning with the arrow keys.
   keyTurnSpeed: 1.9,
-  // Third-person distance behind the visitor, adjustable with the wheel.
-  defaultDistance: 6.5,
-  minDistance: 2.5,
-  maxDistance: 20,
-  // Free camera.
   flySpeed: 32,
   flyBoost: 2.6,
-  flyStartHeight: 55,
-  flyMinHeight: 2.5,
+  // Low enough for a view from street level.
+  flyMinHeight: 1.7,
   flyMaxHeight: 260,
-  // How far outside the fence the free camera may travel.
+  // How far outside the fence the camera may travel.
   flyMargin: 180,
 };

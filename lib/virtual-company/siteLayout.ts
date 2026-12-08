@@ -1,9 +1,10 @@
-import { MAIN_HALL } from "./buildings";
-import { SITE } from "./companyConfig";
+import { BUILDINGS, HI_FRAME, LAYOUT_SPREAD, frameToSite, spread, type Frame } from "./buildings";
 
-// Everything on the grounds that is not a building: roads, parking, the
-// fence, trees and the fields around the site. Read by the environment
-// renderer and by collision.
+// Everything on the grounds that is not a building: the fence line, roads,
+// lawns, trees and the fields around the site. Read by the environment
+// renderer, the minimap and collision. Same coordinates as buildings.ts:
+// every value below is written as measured and moved apart by
+// LAYOUT_SPREAD as it is built, so roads and lawns widen with the gaps.
 
 export interface Rect {
   // Centre [x, z] and size [width along x, depth along z].
@@ -11,62 +12,175 @@ export interface Rect {
   z: number;
   width: number;
   depth: number;
+  // Anticlockwise seen from above, in radians.
   rotation?: number;
 }
 
+export type Point = [number, number];
+
+const k = LAYOUT_SPREAD;
+
 const rect = (minX: number, maxX: number, minZ: number, maxZ: number): Rect => ({
+  x: ((minX + maxX) / 2) * k,
+  z: ((minZ + maxZ) / 2) * k,
+  width: (maxX - minX) * k,
+  depth: (maxZ - minZ) * k,
+});
+
+// A rectangle laid out in a turned frame (see buildings.ts).
+const frameRect = (frame: Frame, u0: number, u1: number, v0: number, v1: number): Rect => {
+  const [x, z] = spread(...frameToSite(frame, (u0 + u1) / 2, (v0 + v1) / 2));
+  return { x, z, width: (u1 - u0) * k, depth: (v1 - v0) * k, rotation: frame.rotation };
+};
+
+// The four corners of a rectangle, anticlockwise seen from above starting
+// at its north-west corner (in its own frame).
+export function rectCorners(r: Rect): Point[] {
+  const cos = Math.cos(r.rotation ?? 0);
+  const sin = Math.sin(r.rotation ?? 0);
+  const hw = r.width / 2;
+  const hd = r.depth / 2;
+  return ([[-hw, -hd], [-hw, hd], [hw, hd], [hw, -hd]] as Point[]).map(([u, v]) => [
+    r.x + u * cos + v * sin,
+    r.z - u * sin + v * cos,
+  ]);
+}
+
+const hi = (u: number, v: number) => spread(...frameToSite(HI_FRAME, u, v));
+
+// The south fence runs straight along the front of the site, as in the
+// reference render, with a pavement and the public road outside it.
+const FRONT_Z = 211;
+const SOUTH_WEST: Point = spread(-4, FRONT_Z);
+const SOUTH_EAST: Point = spread(255.5, FRONT_Z);
+
+// The fence line at a given x on the south side.
+export const southFenceZ = (x: number) =>
+  SOUTH_WEST[1] + ((x - SOUTH_WEST[0]) / (SOUTH_EAST[0] - SOUTH_WEST[0])) * (SOUTH_EAST[1] - SOUTH_WEST[1]);
+
+// The fence around the grounds, clockwise seen from above (x east, z south),
+// as traced from the satellite photo: the west wing sticks out to the west,
+// the north-west cluster and Production H/I reach north, and the north-east
+// corner is cut back behind the panel room. East of Factory A the fence runs
+// just behind the small east buildings (village houses lie beyond it), then
+// steps out round the east hall and the courtyard office.
+export const SITE_OUTLINE: Point[] = [
+  spread(-84, -27),
+  spread(-31, -27),
+  spread(-31, -72),
+  spread(14, -79),
+  hi(-9, -70),
+  hi(-9, -116),
+  hi(96, -116),
+  hi(96, 4),
+  spread(170, -18),
+  spread(247, -18),
+  spread(247, 122),
+  spread(255.5, 122),
+  SOUTH_EAST,
+  SOUTH_WEST,
+  spread(-4, 56),
+  spread(-84, 56),
+];
+
+// Openings in the south fence. The vehicle gate, a railing leaf in the same
+// style as the fence, closes the drive between the gate canopy and the main
+// office.
+const GATE_X = [163, 168] as const;
+export const GATE = { minX: GATE_X[0] * k, maxX: GATE_X[1] * k };
+
+// The side gate, as in the entrance photo: a wide opening between brick
+// wings, at the foot of the drive between the warehouse (Gudang Material S)
+// and Ruang Teknisi (N), with the monument on a median up the drive. These
+// are in site metres (already spread), taken from the two buildings.
+const wallX = (id: string, side: -1 | 1) => {
+  const building = BUILDINGS.find((b) => b.id === id);
+  if (!building) throw new Error(`No building "${id}"`);
+  return building.position[0] + (side * building.size[0]) / 2;
+};
+const DRIVE_WEST = wallX("material-store", 1);
+const DRIVE_EAST = wallX("technical-room", -1);
+const DRIVE_X = (DRIVE_WEST + DRIVE_EAST) / 2;
+// The drive's asphalt, edge to edge.
+export const DRIVE = { west: DRIVE_WEST + 0.5, east: DRIVE_EAST - 0.5 };
+export const SIDE_GATE = {
+  // The opening.
+  minX: DRIVE_X - 7.9,
+  maxX: DRIVE_X + 7.9,
+  // Brick wings either side of it, along the fence line.
+  leftWing: 6.2,
+  rightWing: 6.4,
+};
+// The monument stands on a round island at the south end of the median,
+// with a zebra crossing either side of it.
+export const MONUMENT = { x: DRIVE_X, z: 212, island: 2.6 };
+// Planted strip up the middle of the drive behind the monument.
+export const MEDIAN = { x: DRIVE_X, z0: 150, z1: MONUMENT.z - 2.3, width: 1.8 };
+const SHRUB_STEP = 3.2;
+export const MEDIAN_SHRUBS: [number, number][] = Array.from(
+  { length: Math.floor((MEDIAN.z1 - MEDIAN.z0 - 1) / SHRUB_STEP) + 1 },
+  (_, i) => [MEDIAN.x, MEDIAN.z0 + 0.8 + i * SHRUB_STEP],
+);
+
+// A rectangle in site metres (not spread again).
+const siteRect = (minX: number, maxX: number, minZ: number, maxZ: number): Rect => ({
   x: (minX + maxX) / 2,
   z: (minZ + maxZ) / 2,
   width: maxX - minX,
   depth: maxZ - minZ,
 });
 
-// The gate is a gap in the south fence, in line with the gate road.
-export const GATE = { minX: 84, maxX: 94 };
-
 export const ROADS: Rect[] = [
-  // Gate road, from the public road up to the main halls.
-  rect(85.5, 91.5, 77, SITE.maxZ + 8),
-  // Lane between the main halls and the front row.
-  rect(-12, 191, 71, 77),
-  // Front yard road along the south fence.
-  rect(-50, 191, 142.5, 151.5),
-  // East service road.
-  rect(184.5, 191, -34, 151.5),
-  // West service road, past the material warehouse.
-  rect(-64, -58.5, -30, 151.5),
-  // North lane behind the main halls.
-  rect(-6, 68, -4.6, -1.2),
+  // Front yard between the main row and the south row.
+  rect(25, 239.6, 100.5, 118.5),
+  rect(-4, 25, 100.5, 104.2),
+  // West road, from the west wing down past Y, X and Mabes.
+  rect(-4, 0, 56, 199),
+  // Ring road round the west wing.
+  rect(-83.5, -6, -25.5, -21.5),
+  rect(-83.5, -78, -25.5, 55.5),
+  rect(-83.5, -4, 52.5, 55.5),
+  // Road west of Building P, and the road between P / L2 and Building Z.
+  rect(-31, -28, -72, -25.5),
+  rect(-28, 72, -21.5, -14.5),
+  // Production H/I: west, north and east roads and the yard to the south.
+  // (L1, L2 and the north store reach right up to H, so the west road only
+  // runs north of them.)
+  frameRect(HI_FRAME, -8, -2, -115.5, -82),
+  frameRect(HI_FRAME, -8, 95, -115.5, -111),
+  frameRect(HI_FRAME, 90, 95, -111, 7),
+  frameRect(HI_FRAME, -2, 90, 1, 7),
+  // Road behind the panel room, and the narrow road down the east side of
+  // Factory A.
+  rect(168, 246.5, -17.5, -13.5),
+  rect(236.3, 239.6, -13.5, 122),
+  // Lanes between the halls of the south row, and the road along the
+  // inside of the south fence up to the gatehouse.
+  rect(38.5, 46, 118.5, 180),
+  siteRect(DRIVE.west, DRIVE.east, 118.5 * k, 199.5 * k),
+  rect(0, 134, 199.5, 209.5),
+  // Through the side gate out to the public road.
+  siteRect(SIDE_GATE.minX, SIDE_GATE.maxX, 209.5 * k, (FRONT_Z + 3) * k),
+  // Gate road, from the public road up between the gate canopy and the
+  // office; the road across the front of the office; and the road down its
+  // east side.
+  rect(163, 168, 177, FRONT_Z + 3),
+  rect(168, 222, 201.5, 205),
+  rect(217.8, 222, 168, 201.5),
 ];
 
-// The public road outside the gate.
-export const PUBLIC_ROAD: Rect = rect(-320, 460, SITE.maxZ + 8, SITE.maxZ + 19);
+// Drop-off in front of the main office: a half-ring of road curving up to
+// the portico from the front road, round a half-round lawn.
+export const DROP_OFF = { x: 191.8 * k, z: 201.5 * k, inner: 2.8, outer: 6.3 };
 
-// Glazed canopies over the lanes between the main halls, as in the render.
-export const CANOPIES: Rect[] = Array.from({ length: MAIN_HALL.count - 1 }, (_, index) => {
-  const gapStart = MAIN_HALL.width + index * MAIN_HALL.pitch;
-  return rect(gapStart, gapStart + (MAIN_HALL.pitch - MAIN_HALL.width), 5, MAIN_HALL.depth - 5);
-});
-
-// Open-sided motorbike shelter east of the canteen.
-export const BIKE_SHELTER: Rect = rect(164, 172, 84, 120);
-
-export interface ParkedCar {
-  x: number;
-  z: number;
-  color: string;
-}
-
-const CAR_COLORS = ["#d9dde3", "#3f4a5a", "#9f1d1d", "#f3f4f6", "#1f3f7a", "#8a94a3", "#14181f"];
-
-// One row of cars in front of the main office, noses toward the building.
-export const PARKED_CARS: ParkedCar[] = Array.from({ length: 7 }, (_, index) => ({
-  x: 119.5 + index * 5,
-  z: 138.6,
-  color: CAR_COLORS[index % CAR_COLORS.length],
-}));
-
-export const CAR_PARK: Rect = rect(116.5, 152.5, 136, 141.2);
+// Pavement along the outside of the south fence, broken by the gate road,
+// and the public road beyond it.
+export const PAVEMENTS: Rect[] = [
+  siteRect(-4 * k, SIDE_GATE.minX, FRONT_Z * k, (FRONT_Z + 3) * k),
+  siteRect(SIDE_GATE.maxX, GATE_X[0] * k, FRONT_Z * k, (FRONT_Z + 3) * k),
+  rect(GATE_X[1], 255.5, FRONT_Z, FRONT_Z + 3),
+];
+export const PUBLIC_ROAD: Rect = rect(-500, 600, FRONT_Z + 3, FRONT_Z + 12);
 
 export interface Tree {
   x: number;
@@ -74,61 +188,85 @@ export interface Tree {
   scale: number;
 }
 
-function treeLine(fromX: number, toX: number, fromZ: number, toZ: number, count: number, seed: number): Tree[] {
+function treeLine(fromX: number, toX: number, fromZ: number, toZ: number, count: number, seed: number, size = 1): Tree[] {
   return Array.from({ length: count }, (_, index) => {
     const t = count === 1 ? 0 : index / (count - 1);
     return {
-      x: fromX + (toX - fromX) * t,
-      z: fromZ + (toZ - fromZ) * t,
+      x: (fromX + (toX - fromX) * t) * k,
+      z: (fromZ + (toZ - fromZ) * t) * k,
       // Deterministic size variation, so the scene is the same on every load.
-      scale: 0.85 + (((index + seed) * 37) % 10) / 22,
+      scale: (0.85 + (((index + seed) * 37) % 10) / 22) * size,
     };
   });
 }
 
+// The two tree belts either side of the canteen and the main office, and
+// the garden between them, as in the render and the site plan.
+const BELT_WEST = rect(152.7, 164, 119.3, 176.7);
+const BELT_EAST = rect(222.3, 233.7, 119.7, 204);
+const GARDEN = rect(170, 212, 153.5, 168);
+// In front of the office: lawns either side of the drop-off, and a lawn
+// strip along the fence.
+const OFFICE_LAWN_WEST = rect(169, 185.3, 194.2, 201);
+const OFFICE_LAWN_EAST = rect(198.3, 216.8, 194.2, 201);
+const FRONT_STRIP = rect(169, 221.5, 205.6, FRONT_Z - 0.6);
+// Hedge strip between the gate canopy and the gate road.
+const CANOPY_HEDGE = rect(160.3, 162.7, 177, FRONT_Z - 0.6);
+
 export const TREES: Tree[] = [
-  // Outside the south fence, either side of the gate.
-  ...treeLine(-60, 74, SITE.maxZ + 4, SITE.maxZ + 4, 13, 1),
-  ...treeLine(104, 190, SITE.maxZ + 4, SITE.maxZ + 4, 8, 4),
-  // West boundary, outside the fence.
-  ...treeLine(SITE.minX - 4, SITE.minX - 4, -96, 150, 14, 2),
-  // Lawn south of the material warehouse.
-  ...treeLine(-50, -14, 52, 52, 4, 7),
-  // North-west corner.
-  ...treeLine(-52, -22, -72, -94, 4, 3),
-  // East boundary, outside the fence.
-  ...treeLine(SITE.maxX + 4, SITE.maxX + 4, -96, 136, 12, 5),
-  // Green strip beside the office.
-  ...treeLine(159, 160, 108, 130, 3, 6),
-  // North-east lawn.
-  ...treeLine(140, 180, -84, -92, 4, 8),
+  // Tree belts, two staggered rows each.
+  ...treeLine(155.5, 155.5, 122, 174, 10, 1),
+  ...treeLine(161, 161, 124.5, 171.5, 9, 2),
+  ...treeLine(225, 225, 122.5, 201, 14, 3),
+  ...treeLine(231, 231, 125, 198, 13, 4),
+  // Garden between the canteen and the office: two rows of three.
+  ...treeLine(179, 203, 157.5, 157.5, 3, 5),
+  ...treeLine(179, 203, 164.5, 164.5, 3, 6),
+  // Along the east side of Factory A.
+  ...treeLine(243, 243, 36, 72, 7, 7),
+  // Front of the office: a row along the fence, small trees either side of
+  // the drop-off, and the hedge trees beside the gate canopy.
+  ...treeLine(172.5, 218, 208.2, 208.2, 10, 8, 0.55),
+  ...treeLine(171.5, 183, 197.6, 197.6, 4, 9, 0.38),
+  ...treeLine(200.5, 214.5, 197.6, 197.6, 4, 10, 0.38),
+  ...treeLine(161.5, 161.5, 180, 208, 6, 11, 0.5),
+  // Clipped shrubs along the median.
+  ...MEDIAN_SHRUBS.map(([x, z]) => ({ x, z, scale: 0.18 })),
 ];
 
 // Grass inside the fence.
 export const LAWNS: Rect[] = [
-  rect(-56, -10, 46, 60),
-  rect(-56, -18, -100, -66),
-  rect(157, 162.5, 104, 132),
-  rect(132, 182, -100, -72),
-  rect(-10, 80, 137.5, 140.5),
+  BELT_WEST,
+  BELT_EAST,
+  GARDEN,
+  OFFICE_LAWN_WEST,
+  OFFICE_LAWN_EAST,
+  FRONT_STRIP,
+  CANOPY_HEDGE,
+  // Strip between the east tree belt and the east hall.
+  rect(233.7, 238.5, 124, 180.7),
+  // Lawn north of Building L1.
+  rect(16, 42, -72, -58.5),
+  // Verge west of Factory F and south of the west wing.
+  rect(-4, 0, 13, 52.5),
 ];
 
 export interface Field extends Rect {
   color: string;
 }
 
-// Rice fields and farmland around the factory, as in the aerial photo.
+// Rice fields and farmland around the factory, as in the aerial photos.
 export const FIELDS: Field[] = [
-  { ...rect(-320, -80, -240, 20), color: "#7fb65c" },
-  { ...rect(-320, -80, 28, 156), color: "#98c56d" },
-  { ...rect(-260, -76, -330, -246), color: "#b9c97c" },
-  { ...rect(-70, 120, -330, -116), color: "#86bd63" },
-  { ...rect(128, 460, -330, -116), color: "#a6cb7b" },
-  { ...rect(208, 460, -108, 40), color: "#79b157" },
-  { ...rect(208, 460, 48, 156), color: "#94c16b" },
-  { ...rect(-320, 60, 184, 380), color: "#8dc067" },
-  { ...rect(68, 460, 184, 380), color: "#7cb45a" },
+  { ...rect(-420, -100, -260, 40), color: "#7fb65c" },
+  { ...rect(-420, -100, 48, 230), color: "#98c56d" },
+  { ...rect(-260, -40, -420, -270), color: "#b9c97c" },
+  { ...rect(-30, 120, -420, -160), color: "#86bd63" },
+  { ...rect(180, 500, -420, -170), color: "#a6cb7b" },
+  { ...rect(270, 500, -160, 60), color: "#79b157" },
+  { ...rect(270, 500, 70, 200), color: "#94c16b" },
+  { ...rect(-420, 120, 245, 480), color: "#8dc067" },
+  { ...rect(130, 500, 255, 480), color: "#7cb45a" },
 ];
 
 // Things other than buildings that the visitor cannot walk through.
-export const OBSTACLES: Rect[] = [CAR_PARK];
+export const OBSTACLES: Rect[] = [];

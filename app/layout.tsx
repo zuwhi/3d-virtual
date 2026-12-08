@@ -13,8 +13,8 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "Virtual Office",
-  description: "A 3D virtual office you can walk around in",
+  title: "Virtual Company",
+  description: "Walk around the company campus in 3D",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {

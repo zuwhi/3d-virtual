@@ -1,6 +1,4 @@
 import type { ReactNode } from "react";
-import Link from "next/link";
-import type { ExploreMode } from "./ExplorerControls";
 
 function Key({ children }: { children: ReactNode }) {
   return (
@@ -25,17 +23,25 @@ const idle = "bg-white/80 text-slate-700 hover:bg-white";
 const active = "bg-blue-500 text-white";
 
 export default function CompanyHud({
-  mode,
-  firstPerson,
-  onToggleMode,
-  onToggleView,
+  labelsVisible,
+  editing,
+  nearbyName,
+  insideName,
+  onEnter,
+  onLeave,
+  onToggleLabels,
+  onToggleEditing,
 }: {
-  mode: ExploreMode;
-  firstPerson: boolean;
-  onToggleMode: () => void;
-  onToggleView: () => void;
+  labelsVisible: boolean;
+  editing: boolean;
+  // Building the camera can go into, and the one they are inside.
+  nearbyName: string | null;
+  insideName: string | null;
+  onEnter: () => void;
+  onLeave: () => void;
+  onToggleLabels: () => void;
+  onToggleEditing: () => void;
 }) {
-  const flying = mode === "fly";
   return (
     <div className="pointer-events-none absolute inset-0 z-10 select-none">
       <div className="absolute left-3 top-3 flex flex-wrap items-center gap-2 sm:left-4 sm:top-4">
@@ -43,18 +49,39 @@ export default function CompanyHud({
           <span className="h-2.5 w-2.5 rounded-full bg-blue-500 ring-2 ring-blue-500/30" />
           <h1 className="text-sm font-bold tracking-tight text-slate-800">Virtual Company</h1>
         </div>
-        <button type="button" onClick={onToggleMode} aria-pressed={flying} className={`${pill} ${flying ? active : idle}`}>
-          {flying ? "Back to ground" : "Free camera"}
-        </button>
-        {!flying && (
-          <button type="button" onClick={onToggleView} aria-pressed={firstPerson} className={`${pill} ${idle}`}>
-            {firstPerson ? "Third person" : "First person"}
+        {!editing && !insideName && (
+          <button type="button" onClick={onToggleLabels} aria-pressed={labelsVisible} className={`${pill} ${idle}`}>
+            {labelsVisible ? "Hide names" : "Show names"}
           </button>
         )}
-        <Link href="/" className={`${pill} ${idle}`}>
-          Virtual Office →
-        </Link>
+        <button type="button" onClick={onToggleEditing} aria-pressed={editing} className={`${pill} ${editing ? active : idle}`}>
+          {editing ? "Done editing" : "Edit names & pictures"}
+        </button>
       </div>
+
+      {/* Going in and out of buildings. */}
+      {(insideName || nearbyName) && (
+        <div className="absolute inset-x-0 bottom-20 flex justify-center sm:bottom-6">
+          {insideName ? (
+            <div className="pointer-events-auto flex items-center gap-2 rounded-full bg-slate-900/80 py-1.5 pl-4 pr-1.5 text-sm text-white shadow-lg backdrop-blur">
+              <span>
+                Inside <b>{insideName}</b>
+              </span>
+              <button type="button" onClick={onLeave} className="rounded-full bg-white/15 px-3 py-1 text-xs font-semibold hover:bg-white/25">
+                Leave <Key>E</Key>
+              </button>
+            </div>
+          ) : (
+            <button
+              type="button"
+              onClick={onEnter}
+              className="pointer-events-auto flex items-center gap-2 rounded-full bg-blue-600/90 py-1.5 pl-4 pr-2 text-sm font-semibold text-white shadow-lg backdrop-blur hover:bg-blue-600"
+            >
+              Go inside {nearbyName} <Key>E</Key>
+            </button>
+          )}
+        </div>
+      )}
 
       <div className="absolute bottom-3 left-3 hidden rounded-xl bg-white/80 px-3 py-2.5 text-xs shadow-sm backdrop-blur sm:bottom-4 sm:left-4 sm:block">
         <ul className="flex flex-col gap-1.5">
@@ -67,7 +94,7 @@ export default function CompanyHud({
                 <Key>D</Key>
               </>
             }
-            action={flying ? "Fly" : "Walk"}
+            action="Fly"
           />
           <Control
             keys={
@@ -80,26 +107,27 @@ export default function CompanyHud({
             }
             action="Look around"
           />
-          {flying ? (
-            <Control
-              keys={
-                <>
-                  <Key>Space</Key>
-                  <span className="px-0.5">/</span>
-                  <Key>Q</Key>
-                </>
-              }
-              action="Up / down"
-            />
-          ) : (
-            <Control keys={<Key>Scroll</Key>} action="Camera distance" />
-          )}
-          <Control keys={<Key>Shift</Key>} action={flying ? "Faster" : "Run"} />
-          {!flying && <Control keys={<Key>V</Key>} action="First / third person" />}
-          <Control keys={<Key>F</Key>} action={flying ? "Back to ground" : "Free camera"} />
+          <Control
+            keys={
+              <>
+                <Key>Space</Key>
+                <span className="px-0.5">/</span>
+                <Key>Q</Key>
+              </>
+            }
+            action="Up / down"
+          />
+          <Control keys={<Key>Scroll</Key>} action="Forward / back" />
+          <Control keys={<Key>Shift</Key>} action="Faster" />
+          <Control keys={<Key>E</Key>} action="Go inside / leave a building" />
+          <Control keys={<Key>L</Key>} action="Building names" />
+          <Control keys={<Key>P</Key>} action="Edit names & pictures" />
+          <Control keys={<Key>M</Key>} action="Performance stats" />
         </ul>
         <p className="mt-2 border-t border-slate-200 pt-1.5 text-[11px] text-slate-500">
-          Click the view to look with the mouse · Esc to release
+          {editing
+            ? "Drop an image on a wall · drag pictures to move them"
+            : "Click the view to look with the mouse · Esc to release"}
         </p>
       </div>
     </div>

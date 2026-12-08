@@ -1,20 +1,27 @@
 import { memo, useLayoutEffect, useMemo, useRef } from "react";
 import { Color, Object3D, type InstancedMesh } from "three";
-import { MAIN_HALL } from "@/lib/virtual-company/buildings";
-import { SITE } from "@/lib/virtual-company/companyConfig";
 import {
-  BIKE_SHELTER,
-  CANOPIES,
+  DROP_OFF,
   FIELDS,
   GATE,
   LAWNS,
-  PARKED_CARS,
+  PAVEMENTS,
   PUBLIC_ROAD,
   ROADS,
+  SITE_OUTLINE,
   TREES,
+  rectCorners,
+  southFenceZ,
+  type Point,
   type Rect,
 } from "@/lib/virtual-company/siteLayout";
 import { ModelParts } from "./CampusBuilding";
+import GateSigns, { SIDE_GATE_ENDS, addMonument, addSideGate } from "./FrontGate";
+
+// Flat ground surfaces: they receive shadows but cannot cast one onto
+// anything, so they are left out of the shadow pass.
+const GROUND = new Set(["farmland", "publicRoad", "roadPaint", "linePaint", "concrete", "yard", "grass", "asphalt"]);
+const castsShadow = (material: string) => !GROUND.has(material) && !material.startsWith("#");
 import { ModelBuilder } from "./meshBuilder";
 
 const bounds = (r: Rect) => ({
@@ -24,6 +31,11 @@ const bounds = (r: Rect) => ({
   z1: r.z + r.depth / 2,
 });
 
+// A flat rectangle, turned or not, at height y.
+function flatRect(m: ModelBuilder, material: string, r: Rect, y: number) {
+  m.floor(material, rectCorners(r), y);
+}
+
 function addGround(m: ModelBuilder) {
   // Farmland to the horizon, with the fields from the aerial photo on top.
   m.top("farmland", -1400, 1400, -1400, 1400, -0.3);
@@ -32,15 +44,21 @@ function addGround(m: ModelBuilder) {
     m.top(field.color, x0, x1, z0, z1, -0.18);
   }
 
-  // Public road with a dashed centre line.
+  // Public road along the south fence, with a dashed centre line, and the
+  // pavement between it and the fence.
   const road = bounds(PUBLIC_ROAD);
   m.top("publicRoad", road.x0, road.x1, road.z0, road.z1, -0.06);
   for (let x = road.x0 + 4; x < road.x1; x += 12) {
     m.top("roadPaint", x, x + 5, PUBLIC_ROAD.z - 0.1, PUBLIC_ROAD.z + 0.1, -0.04);
   }
+  for (const pavement of PAVEMENTS) {
+    const { x0, x1, z0, z1 } = bounds(pavement);
+    m.top("concrete", x0, x1, z0, z1, 0.06);
+    m.box("render", [pavement.x, 0.07, z1], [pavement.width, 0.14, 0.25]);
+  }
 
-  // Concrete yard inside the fence.
-  m.top("yard", SITE.minX, SITE.maxX, SITE.minZ, SITE.maxZ, 0);
+  // Concrete yard over the whole fenced site.
+  m.floor("yard", SITE_OUTLINE, 0);
 
   for (const lawn of LAWNS) {
     const { x0, x1, z0, z1 } = bounds(lawn);
@@ -53,116 +71,130 @@ function addGround(m: ModelBuilder) {
   }
 
   for (const lane of ROADS) {
-    const { x0, x1, z0, z1 } = bounds(lane);
-    m.top("asphalt", x0, x1, z0, z1, 0.02);
-    // Edge lines along the two long sides.
-    if (lane.width > lane.depth) {
-      m.top("roadPaint", x0, x1, z0 + 0.15, z0 + 0.27, 0.03);
-      m.top("roadPaint", x0, x1, z1 - 0.27, z1 - 0.15, 0.03);
-    } else {
-      m.top("roadPaint", x0 + 0.15, x0 + 0.27, z0, z1, 0.03);
-      m.top("roadPaint", x1 - 0.27, x1 - 0.15, z0, z1, 0.03);
+    flatRect(m, "asphalt", lane, 0.02);
+    // Edge lines along the two long sides, 15 cm in from the edge.
+    const alongWidth = lane.width > lane.depth;
+    const length = alongWidth ? lane.width : lane.depth;
+    const cos = Math.cos(lane.rotation ?? 0);
+    const sin = Math.sin(lane.rotation ?? 0);
+    for (const side of [-1, 1]) {
+      const offset = side * ((alongWidth ? lane.depth : lane.width) / 2 - 0.21);
+      // Offset across the lane, in the lane's own frame, then into the site.
+      const [u, v] = alongWidth ? [0, offset] : [offset, 0];
+      flatRect(m, "roadPaint", {
+        x: lane.x + u * cos + v * sin,
+        z: lane.z - u * sin + v * cos,
+        width: alongWidth ? length : 0.12,
+        depth: alongWidth ? 0.12 : length,
+        rotation: lane.rotation,
+      }, 0.03);
     }
   }
+
+  // Drop-off: a half ring of road round a half-round lawn, on the north
+  // side of the front road.
+  const steps = 16;
+  const arc = (radius: number) =>
+    Array.from({ length: steps + 1 }, (_, i): Point => {
+      const angle = Math.PI + (Math.PI * i) / steps;
+      return [DROP_OFF.x + radius * Math.cos(angle), DROP_OFF.z + radius * Math.sin(angle)];
+    });
+  m.floor("asphalt", [...arc(DROP_OFF.outer), ...arc(DROP_OFF.inner).reverse()], 0.025);
+  m.floor("grass", arc(DROP_OFF.inner), 0.1);
+  m.wall("concrete", ...edge(arc(DROP_OFF.inner)), 0, 0.16, 0.25);
 }
 
-function addFence(m: ModelBuilder) {
-  const height = 2.3;
-  const spacing = 4.4;
+// First and last point of a polyline, for a kerb across its ends.
+const edge = (points: Point[]): [Point, Point] => [points[0], points[points.length - 1]];
 
-  // One straight run: posts, two rails and a mesh panel between them.
-  const run = (fromX: number, fromZ: number, toX: number, toZ: number) => {
-    const length = Math.hypot(toX - fromX, toZ - fromZ);
-    const alongX = fromZ === toZ;
-    const posts = Math.max(1, Math.round(length / spacing));
-    for (let i = 0; i <= posts; i++) {
-      const t = i / posts;
-      m.box("steel", [fromX + (toX - fromX) * t, height / 2, fromZ + (toZ - fromZ) * t], [0.12, height, 0.12]);
-    }
-    const centre: [number, number] = [(fromX + toX) / 2, (fromZ + toZ) / 2];
-    for (const y of [0.25, height - 0.08]) {
-      m.box("steel", [centre[0], y, centre[1]], alongX ? [length, 0.07, 0.07] : [0.07, 0.07, length], true);
-    }
-    if (alongX) m.south("fenceMesh", Math.min(fromX, toX), Math.max(fromX, toX), 0.28, height - 0.1, fromZ);
-    else m.east("fenceMesh", Math.min(fromZ, toZ), Math.max(fromZ, toZ), 0.28, height - 0.1, fromX);
+// Boundary wall, as in the street photo: precast concrete panels between
+// pilasters about every 3.6 m, a cap beam with a moulded band below it, on a
+// rubble-stone footing, with barbed wire on posts leaning outward on top.
+function addFence(m: ModelBuilder) {
+  const footing = 0.45;
+  const top = 2.3;
+  const cap = 0.15;
+  const spacing = 3.6;
+  const wireRise = 0.6;
+  const wireLean = 0.3;
+
+  // A pilaster or gate pier, square to the wall direction.
+  const pier = (at: Point, dir: Point, size: number, tall: number) => {
+    const a: Point = [at[0] - dir[0] * size / 2, at[1] - dir[1] * size / 2];
+    const b: Point = [at[0] + dir[0] * size / 2, at[1] + dir[1] * size / 2];
+    m.wall("rubble", a, b, 0, footing, size + 0.12);
+    m.wall("wallConcrete", a, b, footing, tall, size);
+    m.wall("wallConcrete", a, b, tall, tall + 0.1, size + 0.08);
   };
 
-  run(SITE.minX, SITE.minZ, SITE.maxX, SITE.minZ);
-  run(SITE.minX, SITE.minZ, SITE.minX, SITE.maxZ);
-  run(SITE.maxX, SITE.minZ, SITE.maxX, SITE.maxZ);
-  run(SITE.minX, SITE.maxZ, GATE.minX, SITE.maxZ);
-  run(GATE.maxX, SITE.maxZ, SITE.maxX, SITE.maxZ);
+  // One straight run in any direction. `outward` is the side away from the
+  // site, which the barbed wire leans over.
+  const run = (from: Point, to: Point) => {
+    const length = Math.hypot(to[0] - from[0], to[1] - from[1]);
+    if (length < 0.5) return;
+    const dir: Point = [(to[0] - from[0]) / length, (to[1] - from[1]) / length];
+    // The outline goes clockwise seen from above, so outside is on the left.
+    const out: Point = [dir[1], -dir[0]];
 
-  // Gate pillars with caps, and the sliding gate drawn back to the east.
-  for (const x of [GATE.minX, GATE.maxX]) {
-    m.box("render", [x, 1.6, SITE.maxZ], [1.1, 3.2, 1.1]);
-    m.box("dark", [x, 3.28, SITE.maxZ], [1.4, 0.16, 1.4], true);
-  }
-  const gateLength = GATE.maxX - GATE.minX;
-  const gateX = GATE.maxX + 0.9 + gateLength / 2;
-  const gateZ = SITE.maxZ - 0.9;
-  m.box("trimBlue", [gateX, 1.95, gateZ], [gateLength, 0.12, 0.1], true);
-  m.box("trimBlue", [gateX, 0.25, gateZ], [gateLength, 0.12, 0.1], true);
-  for (let i = 0; i <= gateLength / 0.3; i++) {
-    m.box("trimBlue", [gateX - gateLength / 2 + i * 0.3, 1.1, gateZ], [0.05, 1.7, 0.05]);
-  }
-  // Boom barrier, raised.
-  m.box("yellow", [GATE.minX + 1.4, 0.6, SITE.maxZ - 3], [0.3, 1.2, 0.3]);
-  m.box("white", [GATE.minX + 1.4, 2.6, SITE.maxZ - 3], [0.12, 3, 0.12]);
-}
+    m.wall("rubble", from, to, 0, footing, 0.42);
+    m.wall("wallConcrete", from, to, footing, top, 0.15);
+    m.wall("wallConcrete", from, to, top - 0.42, top - 0.34, 0.2);
+    m.wall("wallConcrete", from, to, top, top + cap, 0.24);
 
-// Pitched glazed canopies spanning the lanes between the main halls.
-function addCanopies(m: ModelBuilder) {
-  const eave = MAIN_HALL.height - 0.9;
-  const ridge = eave + 0.8;
-  for (const canopy of CANOPIES) {
-    const { x0, x1, z0, z1 } = bounds(canopy);
-    const mid = canopy.x;
-    m.polygon("canopyGlass", [[x1, eave, z1], [x1, eave, z0], [mid, ridge, z0], [mid, ridge, z1]]);
-    m.polygon("canopyGlass", [[x0, eave, z0], [x0, eave, z1], [mid, ridge, z1], [mid, ridge, z0]]);
-    // Ridge beam, edge beams and tie beams at intervals.
-    m.box("white", [mid, ridge, canopy.z], [0.16, 0.2, canopy.depth], true);
-    m.box("white", [x0 + 0.08, eave - 0.06, canopy.z], [0.16, 0.2, canopy.depth], true);
-    m.box("white", [x1 - 0.08, eave - 0.06, canopy.z], [0.16, 0.2, canopy.depth], true);
-    const ties = Math.round(canopy.depth / 7.5);
-    for (let i = 0; i <= ties; i++) {
-      m.box("white", [mid, eave - 0.06, z0 + (canopy.depth * i) / ties], [canopy.width, 0.14, 0.14], true);
+    const posts = Math.max(1, Math.round(length / spacing));
+    for (let k = 0; k <= posts; k++) {
+      const t = k / posts;
+      const at: Point = [from[0] + (to[0] - from[0]) * t, from[1] + (to[1] - from[1]) * t];
+      pier(at, dir, 0.3, top + cap);
+      // Leaning wire post on every pilaster.
+      m.bar(
+        "wire",
+        [at[0], top + cap, at[1]],
+        [at[0] + out[0] * wireLean, top + cap + wireRise, at[1] + out[1] * wireLean],
+        0.05,
+      );
+    }
+    // Three strands of barbed wire along the post line.
+    for (const f of [0.35, 0.68, 1]) {
+      const ox = out[0] * wireLean * f;
+      const oz = out[1] * wireLean * f;
+      const y = top + cap + wireRise * f;
+      m.bar("wire", [from[0] + ox, y, from[1] + oz], [to[0] + ox, y, to[1] + oz], 0.02);
+    }
+  };
+
+  // Every side of the outline; the south side (from the south-east corner
+  // to the south-west one) has the vehicle gate and the side gate.
+  const onFront = (x: number): Point => [x, southFenceZ(x)];
+  for (let i = 0; i < SITE_OUTLINE.length; i++) {
+    const from = SITE_OUTLINE[i];
+    const to = SITE_OUTLINE[(i + 1) % SITE_OUTLINE.length];
+    const isFront = from[0] > GATE.maxX && to[0] < SIDE_GATE_ENDS.west && Math.abs(from[1] - southFenceZ(from[0])) < 0.01 && Math.abs(to[1] - southFenceZ(to[0])) < 0.01;
+    if (isFront) {
+      run(from, onFront(GATE.maxX));
+      run(onFront(GATE.minX), onFront(SIDE_GATE_ENDS.east));
+      run(onFront(SIDE_GATE_ENDS.west), to);
+    } else {
+      run(from, to);
     }
   }
-}
 
-function addBikeShelter(m: ModelBuilder) {
-  const { x0, x1, z0, z1 } = bounds(BIKE_SHELTER);
-  // Mono-pitch roof on a row of posts along the back.
-  m.polygon("roofBlue", [[x1, 2.6, z1], [x1, 2.6, z0], [x0, 3.3, z0], [x0, 3.3, z1]]);
-  const posts = Math.round(BIKE_SHELTER.depth / 6);
-  for (let i = 0; i <= posts; i++) {
-    const z = z0 + 0.3 + ((BIKE_SHELTER.depth - 0.6) * i) / posts;
-    m.box("steel", [x0 + 0.4, 1.6, z], [0.14, 3.2, 0.14]);
-    m.box("steel", [BIKE_SHELTER.x, 2.88, z], [BIKE_SHELTER.width - 0.4, 0.1, 0.1], true);
-  }
-  m.top("concrete", x0, x1, z0, z1, 0.05);
-  // Parked motorbikes, as simple blocks.
-  for (let z = z0 + 2; z < z1 - 1; z += 2.4) {
-    m.box("dark", [BIKE_SHELTER.x + 0.6, 0.55, z], [1.9, 0.7, 0.5]);
-    m.box("gloss:#9f1d1d", [BIKE_SHELTER.x + 0.3, 0.95, z], [0.9, 0.3, 0.45]);
-  }
-}
+  // Vehicle gate: concrete piers and a closed steel railing leaf.
+  const front: Point = [1, 0];
+  for (const x of [GATE.minX, GATE.maxX]) pier(onFront(x), front, 0.7, top + 0.4);
+  const leafFrom = onFront(GATE.minX + 0.35);
+  const leafTo = onFront(GATE.maxX - 0.35);
+  m.polygon("railing", [
+    [leafFrom[0], 0.1, leafFrom[1]],
+    [leafTo[0], 0.1, leafTo[1]],
+    [leafTo[0], top, leafTo[1]],
+    [leafFrom[0], top, leafFrom[1]],
+  ]);
+  m.wall("dark", leafFrom, leafTo, top - 0.06, top + 0.04, 0.08);
+  m.wall("dark", leafFrom, leafTo, 0.05, 0.15, 0.08);
 
-function addCars(m: ModelBuilder) {
-  for (const car of PARKED_CARS) {
-    const paint = `gloss:${car.color}`;
-    m.box(paint, [car.x, 0.7, car.z], [1.85, 0.75, 4.4], true);
-    m.box("glass", [car.x, 1.32, car.z + 0.2], [1.6, 0.56, 2.3]);
-    m.box(paint, [car.x, 1.62, car.z + 0.2], [1.62, 0.06, 2.2]);
-    for (const wheelX of [-0.86, 0.86]) {
-      for (const wheelZ of [-1.4, 1.4]) {
-        m.box("dark", [car.x + wheelX, 0.33, car.z + wheelZ], [0.24, 0.66, 0.66], true);
-      }
-    }
-    // Bay line on the driver's side.
-    m.top("roadPaint", car.x - 2.56, car.x - 2.44, car.z - 2.6, car.z + 2.6, 0.012);
-  }
+  // Side gate: brick wings and open leaves (see FrontGate).
+  addSideGate(m);
 }
 
 const dummy = new Object3D();
@@ -220,23 +252,22 @@ function Trees() {
   );
 }
 
-// Ground, roads, fence, canopies, parking and trees. Everything except the
+// Ground, roads, fence and trees. Everything except the
 // trees is merged into a few meshes; nothing here changes after mount.
 function CampusEnvironment() {
   const parts = useMemo(() => {
     const m = new ModelBuilder();
     addGround(m);
     addFence(m);
-    addCanopies(m);
-    addBikeShelter(m);
-    addCars(m);
+    addMonument(m);
     return m.build();
   }, []);
 
   return (
     <>
-      <ModelParts parts={parts} />
+      <ModelParts parts={parts} casts={castsShadow} />
       <Trees />
+      <GateSigns />
     </>
   );
 }
