@@ -25,10 +25,10 @@ export const SITE_CENTER = [
 export const CAMERA = {
   fov: 60,
   // Starts high over the main gate, looking north over the site.
-  start: [90, 125] as [number, number], // TEMP-VIEW
-  startHeight: 470, // TEMP-VIEW
+  start: spread(165.5, 207),
+  startHeight: 55,
   startYaw: 0,
-  startPitch: -1.5707, // TEMP-VIEW
+  startPitch: -0.55,
   // Radians of rotation per pixel of mouse movement.
   lookSensitivity: 0.0026,
   // Radians per second when turning with the arrow keys.
@@ -37,7 +37,7 @@ export const CAMERA = {
   flyBoost: 2.6,
   // Low enough for a view from street level.
   flyMinHeight: 1.7,
-  flyMaxHeight: 900, // TEMP-VIEW
+  flyMaxHeight: 260,
   // How far outside the fence the camera may travel.
   flyMargin: 180,
 };
