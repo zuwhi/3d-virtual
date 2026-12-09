@@ -17,7 +17,10 @@ const STOREY = 3.6;
 const NOT_ENTERABLE = new Set<BuildingData["style"]["kind"]>(["vault", "canopy", "treatment", "parking"]);
 
 export function isEnterable(building: BuildingData): boolean {
-  return !NOT_ENTERABLE.has(building.style.kind);
+  const { style } = building;
+  // Open-sided halls are walked into directly.
+  if (style.kind === "hall" && style.open) return false;
+  return !NOT_ENTERABLE.has(style.kind);
 }
 
 export type Side = "north" | "south" | "east" | "west";

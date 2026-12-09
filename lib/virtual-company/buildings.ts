@@ -44,6 +44,9 @@ export type BuildingStyle =
       glazed?: boolean;
       // Depth, in metres, of a two-storey office built onto the door end.
       frontOffice?: number;
+      // Open-sided, like a canteen: a low wall round the edge and posts up
+      // to the roof. Walked into freely rather than entered.
+      open?: boolean;
     }
   // Multi-storey block with ribbon windows; hipped or flat roof. A flat roof
   // can carry a pale roof-light panel; a hipped one can stop short of a
@@ -404,7 +407,7 @@ const MEASURED: BuildingData[] = [
     name: "Kantin (M)",
     ...span(169.3, 221.3, 119.3, 152.7),
     height: 6,
-    style: { kind: "hall", bays: 1, ridge: "x", cladding: "blue", roof: "blue", solar: "grid" },
+    style: { kind: "hall", bays: 1, ridge: "x", cladding: "blue", roof: "blue", solar: "grid", open: true },
     anchor: "north",
   },
   {
@@ -559,5 +562,6 @@ export function totalHeight(building: BuildingData): number {
 // Buildings that can be walked under (covered lanes), so they neither block
 // the visitor nor push the camera away.
 export function isWalkThrough(building: BuildingData): boolean {
-  return building.style.kind === "vault" || building.style.kind === "canopy" || building.style.kind === "parking";
+  const { style } = building;
+  return style.kind === "vault" || style.kind === "canopy" || style.kind === "parking" || (style.kind === "hall" && style.open === true);
 }

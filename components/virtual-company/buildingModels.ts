@@ -69,6 +69,51 @@ interface HallOptions {
   plainSouth: boolean;
   // Roof slopes carrying solar panels, in the hall's own frame.
   solar?: "east" | "west" | "both" | "grid";
+  // Open-sided hall: only a low wall round the edge, posts up to the roof.
+  open?: boolean;
+}
+
+// Share of the eave height an open hall's low wall stands to.
+const OPEN_WALL = 0.3;
+// Width of the gaps left in an open hall's low wall to walk through.
+const OPEN_GAP = 2.4;
+
+// Low wall along one edge of an open hall, from a to b along x (z fixed) or
+// along z (x fixed), with a white coping and a gap in the middle.
+function lowWall(m: ModelBuilder, material: string, along: "x" | "z", fixed: number, a: number, b: number, top: number) {
+  const t = 0.22;
+  const mid = (a + b) / 2;
+  for (const [s0, s1] of [
+    [a, mid - OPEN_GAP / 2],
+    [mid + OPEN_GAP / 2, b],
+  ]) {
+    const centre = (s0 + s1) / 2;
+    const length = s1 - s0;
+    if (along === "x") {
+      m.box(material, [centre, top / 2, fixed], [length, top, t]);
+      m.box("white", [centre, top + 0.04, fixed], [length + 0.04, 0.08, t + 0.08]);
+    } else {
+      m.box(material, [fixed, top / 2, centre], [t, top, length]);
+      m.box("white", [fixed, top + 0.04, centre], [t + 0.08, 0.08, length + 0.04]);
+    }
+  }
+}
+
+// Canteen tables with a bench either side, in rows across the floor.
+function canteenTables(m: ModelBuilder, halfW: number, halfD: number) {
+  const pitchX = 3.6;
+  const pitchZ = 3.2;
+  const cols = Math.floor((halfW * 2 - 4) / pitchX);
+  const rows = Math.floor((halfD * 2 - 4) / pitchZ);
+  for (let i = 0; i < cols; i++) {
+    const x = -((cols - 1) * pitchX) / 2 + i * pitchX;
+    for (let j = 0; j < rows; j++) {
+      const z = -((rows - 1) * pitchZ) / 2 + j * pitchZ;
+      m.box("white", [x, 0.74, z], [2.2, 0.06, 0.8], true);
+      m.box("steel", [x, 0.36, z], [1.6, 0.72, 0.08]);
+      for (const side of [1, -1]) m.box("trimBlue", [x, 0.43, z + side * 0.7], [2.2, 0.06, 0.32], true);
+    }
+  }
 }
 
 // Solar arrays on one roof slope of a bay. `side` is +1 for the east slope,
@@ -144,27 +189,46 @@ function addHall(m: ModelBuilder, o: HallOptions) {
   const roofSouth = halfD + gableOverhang;
   const roofNorth = -halfD - gableOverhang;
 
-  // Plinth, standing slightly proud of the cladding.
-  m.box("concrete", [0, PLINTH / 2, 0], [width + 0.18, PLINTH, depth + 0.18]);
+  const open = o.open ?? false;
+  const postBase = open ? 0 : PLINTH;
 
-  // Long side walls.
-  m.east(cladding, -halfD, halfD, PLINTH, height, halfW);
-  m.west(cladding, -halfD, halfD, PLINTH, height, -halfW);
+  if (open) {
+    // Floor slab and a low wall all round, with a gap in each side.
+    const low = height * OPEN_WALL;
+    m.box("concrete", [0, 0.06, 0], [width + 0.4, 0.12, depth + 0.4]);
+    lowWall(m, cladding, "z", halfW, -halfD, halfD, low);
+    lowWall(m, cladding, "z", -halfW, -halfD, halfD, low);
+    lowWall(m, cladding, "x", halfD, -halfW, halfW, low);
+    lowWall(m, cladding, "x", -halfD, -halfW, halfW, low);
+    canteenTables(m, halfW, halfD);
+  } else {
+    // Plinth, standing slightly proud of the cladding.
+    m.box("concrete", [0, PLINTH / 2, 0], [width + 0.18, PLINTH, depth + 0.18]);
+
+    // Long side walls.
+    m.east(cladding, -halfD, halfD, PLINTH, height, halfW);
+    m.west(cladding, -halfD, halfD, PLINTH, height, -halfW);
+  }
 
   for (const side of [1, -1] as const) {
     const x = side * halfW;
     const face = side === 1 ? "east" : "west";
     const out = (distance: number) => x + side * distance;
 
-    // Daylight band of translucent sheet under the eaves, in a frame.
-    const bandTop = height - (height >= 7 ? 1.3 : 0.8);
-    const bandBottom = bandTop - (height >= 7 ? 1.3 : 0.9);
-    m[face]("polycarbonate", -halfD + 2.5, halfD - 2.5, bandBottom, bandTop, out(0.04));
-    m.box("white", [out(0.05), bandTop + 0.05, 0], [0.1, 0.1, depth - 5]);
-    m.box("white", [out(0.05), bandBottom - 0.05, 0], [0.1, 0.1, depth - 5]);
+    if (open) {
+      // Eave beam carrying the roof between the posts.
+      m.box("white", [out(0.1), height - 0.2, 0], [0.22, 0.4, depth], true);
+    } else {
+      // Daylight band of translucent sheet under the eaves, in a frame.
+      const bandTop = height - (height >= 7 ? 1.3 : 0.8);
+      const bandBottom = bandTop - (height >= 7 ? 1.3 : 0.9);
+      m[face]("polycarbonate", -halfD + 2.5, halfD - 2.5, bandBottom, bandTop, out(0.04));
+      m.box("white", [out(0.05), bandTop + 0.05, 0], [0.1, 0.1, depth - 5]);
+      m.box("white", [out(0.05), bandBottom - 0.05, 0], [0.1, 0.1, depth - 5]);
+    }
 
     // Ground-floor glazing for staff buildings.
-    if (o.glazed) {
+    if (o.glazed && !open) {
       m[face]("glass", -halfD + 2.5, halfD - 2.5, 1.1, 2.7, out(0.04));
       m.box("white", [out(0.05), 2.76, 0], [0.12, 0.12, depth - 5]);
       m.box("white", [out(0.05), 1.04, 0], [0.12, 0.12, depth - 5]);
@@ -175,15 +239,16 @@ function addHall(m: ModelBuilder, o: HallOptions) {
     const frames = Math.max(2, Math.round(depth / 7.5));
     for (let i = 0; i <= frames; i++) {
       const z = -halfD + 0.4 + ((depth - 0.8) * i) / frames;
-      m.box("white", [out(0.1), (height + PLINTH) / 2, z], [0.16, height - PLINTH, 0.16]);
-      if (o.glazed && i < frames) {
+      const post = open ? 0.3 : 0.16;
+      m.box("white", [out(0.1), (height + postBase) / 2, z], [post, height - postBase, post]);
+      if (o.glazed && !open && i < frames) {
         const next = -halfD + 0.4 + ((depth - 0.8) * (i + 0.5)) / frames;
         m.box("white", [out(0.06), 1.9, next], [0.08, 1.6, 0.08]);
       }
     }
 
     // Fire exits along long halls.
-    const exits = Math.floor(depth / 24);
+    const exits = open ? 0 : Math.floor(depth / 24);
     for (let i = 0; i < exits; i++) {
       const z = -halfD + (depth * (i + 1)) / (exits + 1);
       m[face]("door", z - 0.5, z + 0.5, 0.1, 2.15, out(0.12));
@@ -202,10 +267,20 @@ function addHall(m: ModelBuilder, o: HallOptions) {
     const ridge = height + rise;
 
     // Gable ends follow the roof line.
-    m.south(cladding, x0, x1, PLINTH, height, halfD);
+    if (!open) m.south(cladding, x0, x1, PLINTH, height, halfD);
     m.polygon(cladding, [[x0, height, halfD], [x1, height, halfD], [mid, ridge, halfD]]);
-    m.north(cladding, x0, x1, PLINTH, height, -halfD);
+    if (!open) m.north(cladding, x0, x1, PLINTH, height, -halfD);
     m.polygon(cladding, [[x1, height, -halfD], [x0, height, -halfD], [mid, ridge, -halfD]]);
+    if (open) {
+      // Inner faces of the gable triangles and the roof, seen from under it,
+      // and an eave beam along each gable end.
+      m.polygon("cladWhite", [[x1, height, halfD - 0.02], [x0, height, halfD - 0.02], [mid, ridge, halfD - 0.02]]);
+      m.polygon("cladWhite", [[x0, height, -halfD + 0.02], [x1, height, -halfD + 0.02], [mid, ridge, -halfD + 0.02]]);
+      const under = 0.08;
+      m.polygon("cladWhite", [[mid, ridge - under, halfD], [mid, ridge - under, -halfD], [x1, height - under, -halfD], [x1, height - under, halfD]]);
+      m.polygon("cladWhite", [[mid, ridge - under, -halfD], [mid, ridge - under, halfD], [x0, height - under, halfD], [x0, height - under, -halfD]]);
+      for (const z of [halfD, -halfD]) m.box("white", [mid, height - 0.2, z], [bayWidth, 0.4, 0.22], true);
+    }
 
     // Roof slopes. Outer bays overhang at the eaves; inner ones meet in a valley.
     const westOverhang = bay === 0 ? eaveOverhang : 0;
@@ -276,6 +351,15 @@ function addHall(m: ModelBuilder, o: HallOptions) {
     for (const facing of [1, -1] as const) {
       if (facing === 1 && o.plainSouth) continue;
       const wallZ = facing * halfD;
+      if (open) {
+        // Posts along the open gable end, about every 6 m.
+        const spans = Math.max(1, Math.round(bayWidth / 6));
+        for (let i = 1; i < spans; i++) {
+          const x = x0 + (bayWidth * i) / spans;
+          m.box("white", [x, height / 2, wallZ], [0.3, height, 0.3]);
+        }
+        continue;
+      }
       if (o.glazed) {
         // Glass entrance doors with a canopy.
         wallOpening(m, "glass", mid, 2.6, 2.5, wallZ, facing);
@@ -755,6 +839,7 @@ export function buildBuildingModel(building: BuildingData): ModelPart[] {
       glazed: style.glazed ?? false,
       plainSouth: office > 0,
       solar: localSolar(style.solar, style.ridge),
+      open: style.open,
     });
     if (office > 0) {
       // Two-storey office built against the door end of the hall.

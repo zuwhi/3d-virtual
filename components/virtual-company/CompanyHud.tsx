@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 
 function Key({ children }: { children: ReactNode }) {
   return (
@@ -42,6 +42,7 @@ export default function CompanyHud({
   onToggleLabels: () => void;
   onToggleEditing: () => void;
 }) {
+  const [controlsOpen, setControlsOpen] = useState(false);
   return (
     <div className="pointer-events-none absolute inset-0 z-10 select-none">
       <div className="absolute left-3 top-3 flex flex-wrap items-center gap-2 sm:left-4 sm:top-4">
@@ -83,52 +84,65 @@ export default function CompanyHud({
         </div>
       )}
 
-      <div className="absolute bottom-3 left-3 hidden rounded-xl bg-white/80 px-3 py-2.5 text-xs shadow-sm backdrop-blur sm:bottom-4 sm:left-4 sm:block">
-        <ul className="flex flex-col gap-1.5">
-          <Control
-            keys={
-              <>
-                <Key>W</Key>
-                <Key>A</Key>
-                <Key>S</Key>
-                <Key>D</Key>
-              </>
-            }
-            action="Fly"
-          />
-          <Control
-            keys={
-              <>
-                <Key>Mouse</Key>
-                <span className="px-0.5">/</span>
-                <Key>←</Key>
-                <Key>→</Key>
-              </>
-            }
-            action="Look around"
-          />
-          <Control
-            keys={
-              <>
-                <Key>Space</Key>
-                <span className="px-0.5">/</span>
-                <Key>Q</Key>
-              </>
-            }
-            action="Up / down"
-          />
-          <Control keys={<Key>Scroll</Key>} action="Forward / back" />
-          <Control keys={<Key>Shift</Key>} action="Faster" />
-          <Control keys={<Key>E</Key>} action="Go inside / leave a building" />
-          <Control keys={<Key>L</Key>} action="Building names" />
-          <Control keys={<Key>P</Key>} action="Edit names & pictures" />
-          <Control keys={<Key>M</Key>} action="Performance stats" />
-        </ul>
-        <p className="mt-2 border-t border-slate-200 pt-1.5 text-[11px] text-slate-500">
-          {editing
-            ? "Drop an image on a wall · drag pictures to move them"
-            : "Click the view to look with the mouse · Esc to release"}
-        </p>
+      {/* Controls help: hidden until asked for. Sits right of Next's dev indicator. */}
+      <div className="absolute bottom-3 left-16 hidden flex-col items-start gap-2 sm:bottom-4 sm:flex">
+        {controlsOpen && (
+          <div className="pointer-events-auto rounded-xl bg-white/80 px-3 py-2.5 text-xs shadow-sm backdrop-blur">
+            <ul className="flex flex-col gap-1.5">
+              <Control
+                keys={
+                  <>
+                    <Key>W</Key>
+                    <Key>A</Key>
+                    <Key>S</Key>
+                    <Key>D</Key>
+                  </>
+                }
+                action="Fly"
+              />
+              <Control
+                keys={
+                  <>
+                    <Key>Mouse</Key>
+                    <span className="px-0.5">/</span>
+                    <Key>←</Key>
+                    <Key>→</Key>
+                  </>
+                }
+                action="Look around"
+              />
+              <Control
+                keys={
+                  <>
+                    <Key>Space</Key>
+                    <span className="px-0.5">/</span>
+                    <Key>Q</Key>
+                  </>
+                }
+                action="Up / down"
+              />
+              <Control keys={<Key>Scroll</Key>} action="Forward / back" />
+              <Control keys={<Key>Shift</Key>} action="Faster" />
+              <Control keys={<Key>E</Key>} action="Go inside / leave a building" />
+              <Control keys={<Key>L</Key>} action="Building names" />
+              <Control keys={<Key>P</Key>} action="Edit names & pictures" />
+              <Control keys={<Key>M</Key>} action="Performance stats" />
+            </ul>
+            <p className="mt-2 border-t border-slate-200 pt-1.5 text-[11px] text-slate-500">
+              {editing
+                ? "Drop an image on a wall · drag pictures to move them"
+                : "Click the view to look with the mouse · Esc to release"}
+            </p>
+          </div>
+        )}
+        <button
+          type="button"
+          onClick={() => setControlsOpen((open) => !open)}
+          aria-expanded={controlsOpen}
+          className={`${pill} ${controlsOpen ? active : idle}`}
+        >
+          {controlsOpen ? "Hide controls" : "Controls"}
+        </button>
       </div>
     </div>
   );
