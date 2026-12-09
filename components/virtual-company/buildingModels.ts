@@ -1,4 +1,4 @@
-import { gableRise, type BuildingData, type RoofColor, type SolarLayout } from "@/lib/virtual-company/buildings";
+import { gableRise, parkingRise, type BuildingData, type RoofColor, type SolarLayout } from "@/lib/virtual-company/buildings";
 import { GROUND_SHADE_WIDTH } from "./campusMaterials";
 import { ModelBuilder, type ModelPart, type Vec3 } from "./meshBuilder";
 
@@ -336,13 +336,16 @@ interface BlockOptions {
   storeys: number;
   roof: "hip" | "flat";
   wall: string;
-  // Main entrance with a canopy on the south side.
-  entrance: boolean;
+  // Main entrance with a canopy: on the south side (1), the north side (-1)
+  // or none (0).
+  entrance: 1 | -1 | 0;
   // Hipped roof covering, and the cap of a flat roof.
   roofMaterial?: string;
   flatTop?: string;
   // Pale roof-light panel in the middle of a flat roof.
   rooflight?: boolean;
+  // Hipped roof stopping round a barrel-vaulted skylight.
+  skylight?: boolean;
 }
 
 // Office block: rendered walls with a ribbon window on every floor.
@@ -426,6 +429,10 @@ function addBlock(m: ModelBuilder, o: BlockOptions) {
     // Soffit and fascia under the eaves.
     m.box("white", [0, height + 0.16, 0], [eaveW * 2, 0.32, eaveD * 2], true);
     const cover = o.roofMaterial ?? "roofDark";
+    if (o.skylight) {
+      addSkylightRoof(m, cover, eaveW, eaveD, eaveY);
+      return finishBlock(m, o);
+    }
     m.polygon(cover, [[-eaveW, eaveY, eaveD], [eaveW, eaveY, eaveD], [ridgeHalf, ridgeY, 0], [-ridgeHalf, ridgeY, 0]]);
     m.polygon(cover, [[eaveW, eaveY, -eaveD], [-eaveW, eaveY, -eaveD], [-ridgeHalf, ridgeY, 0], [ridgeHalf, ridgeY, 0]]);
     m.polygon(cover, [[eaveW, eaveY, eaveD], [eaveW, eaveY, -eaveD], [ridgeHalf, ridgeY, 0]]);
@@ -438,31 +445,94 @@ function addBlock(m: ModelBuilder, o: BlockOptions) {
     m.box(o.flatTop ?? "dark", [0, height + 0.64, 0], [width + 0.4, 0.1, depth + 0.4], true);
     if (o.rooflight) m.box("white", [0, height + 0.72, 0], [width * 0.55, 0.08, depth * 0.5]);
   }
+  finishBlock(m, o);
+}
 
-  if (o.entrance) {
-    // Flat white portico on columns over glass doors, up a broad step.
+// The entrance portico and the ground shade of an office block.
+function finishBlock(m: ModelBuilder, o: BlockOptions) {
+  const { width, depth, height } = o;
+  const halfW = width / 2;
+  const halfD = depth / 2;
+  const s = o.entrance;
+  if (s !== 0) {
+    // Flat white portico on columns over glass doors, up a broad step, on
+    // the south (s = 1) or north (s = -1) side.
     const canopyWidth = Math.min(10, width * 0.34);
     const reach = Math.min(4.5, canopyWidth * 0.5);
     const canopyY = Math.min(3.3, height - 0.8);
     const doorTop = canopyY - 0.5;
-    m.box("concrete", [0, 0.12, halfD + reach / 2 + 0.3], [canopyWidth + 1.5, 0.24, reach + 0.6]);
-    m.box("white", [0, canopyY, halfD + reach / 2], [canopyWidth, 0.34, reach], true);
-    m.box("dark", [0, canopyY - 0.2, halfD + reach / 2], [canopyWidth - 0.2, 0.06, reach - 0.2], true);
+    m.box("concrete", [0, 0.12, s * (halfD + reach / 2 + 0.3)], [canopyWidth + 1.5, 0.24, reach + 0.6]);
+    m.box("white", [0, canopyY, s * (halfD + reach / 2)], [canopyWidth, 0.34, reach], true);
+    m.box("dark", [0, canopyY - 0.2, s * (halfD + reach / 2)], [canopyWidth - 0.2, 0.06, reach - 0.2], true);
     const columns = canopyWidth > 8 ? 4 : 2;
     for (let i = 0; i < columns; i++) {
       const x = -canopyWidth / 2 + 0.5 + ((canopyWidth - 1) * i) / (columns - 1);
-      m.box("white", [x, (canopyY + 0.24) / 2, halfD + reach - 0.5], [0.4, canopyY - 0.24, 0.4]);
+      m.box("white", [x, (canopyY + 0.24) / 2, s * (halfD + reach - 0.5)], [0.4, canopyY - 0.24, 0.4]);
     }
     const doorWidth = Math.min(3.2, canopyWidth * 0.45);
-    m.south("glass", -doorWidth / 2, doorWidth / 2, 0.4, doorTop, halfD + 0.06);
-    m.box("dark", [0, doorTop + 0.06, halfD + 0.08], [doorWidth + 0.3, 0.14, 0.2]);
-    m.box("dark", [0, (doorTop + 0.4) / 2, halfD + 0.08], [0.08, doorTop - 0.4, 0.14]);
+    m[s > 0 ? "south" : "north"]("glass", -doorWidth / 2, doorWidth / 2, 0.4, doorTop, s * (halfD + 0.06));
+    m.box("dark", [0, doorTop + 0.06, s * (halfD + 0.08)], [doorWidth + 0.3, 0.14, 0.2]);
+    m.box("dark", [0, (doorTop + 0.4) / 2, s * (halfD + 0.08)], [0.08, doorTop - 0.4, 0.14]);
     for (const x of [-doorWidth / 2 - 0.08, doorWidth / 2 + 0.08]) {
-      m.box("dark", [x, (doorTop + 0.4) / 2, halfD + 0.08], [0.16, doorTop - 0.3, 0.2]);
+      m.box("dark", [x, (doorTop + 0.4) / 2, s * (halfD + 0.08)], [0.16, doorTop - 0.3, 0.2]);
     }
   }
 
   groundShade(m, halfW + 0.1, halfD + 0.1);
+}
+
+// Hipped roof that stops short of a ridge: the four slopes rise to a flat
+// top carrying a long barrel vault of translucent sheet with white ribs
+// (the security post in the aerial photo).
+function addSkylightRoof(m: ModelBuilder, cover: string, eaveW: number, eaveD: number, eaveY: number) {
+  // The slopes are the same width all round.
+  const band = eaveD * 0.42;
+  const innerW = eaveW - band;
+  const innerD = eaveD - band;
+  const topY = eaveY + band * 0.36;
+  m.polygon(cover, [[-eaveW, eaveY, eaveD], [eaveW, eaveY, eaveD], [innerW, topY, innerD], [-innerW, topY, innerD]]);
+  m.polygon(cover, [[eaveW, eaveY, -eaveD], [-eaveW, eaveY, -eaveD], [-innerW, topY, -innerD], [innerW, topY, -innerD]]);
+  m.polygon(cover, [[eaveW, eaveY, eaveD], [eaveW, eaveY, -eaveD], [innerW, topY, -innerD], [innerW, topY, innerD]]);
+  m.polygon(cover, [[-eaveW, eaveY, -eaveD], [-eaveW, eaveY, eaveD], [-innerW, topY, innerD], [-innerW, topY, -innerD]]);
+  // Hip cappings up the four corners, and round the top.
+  for (const [sx, sz] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) {
+    m.bar("steel", [sx * eaveW, eaveY + 0.05, sz * eaveD], [sx * innerW, topY + 0.05, sz * innerD], 0.14);
+  }
+  m.top(cover, -innerW, innerW, -innerD, innerD, topY);
+  m.box("steel", [0, topY + 0.04, innerD], [innerW * 2, 0.1, 0.14]);
+  m.box("steel", [0, topY + 0.04, -innerD], [innerW * 2, 0.1, 0.14]);
+
+  // Barrel vault along x on a low upstand, a little in from the top's edge.
+  const halfL = innerW - 0.5;
+  const halfS = innerD - 0.35;
+  const curb = topY + 0.3;
+  m.box(cover, [0, (topY + curb) / 2, 0], [halfL * 2, curb - topY, halfS * 2]);
+  const rise = Math.min(halfS * 0.75, 2.4);
+  const segments = 10;
+  const arch = (grow: number) =>
+    Array.from({ length: segments + 1 }, (_, i): [number, number] => {
+      const angle = (Math.PI * i) / segments;
+      return [-(halfS + grow) * Math.cos(angle), curb + (rise + grow) * Math.sin(angle)];
+    });
+  const strip = (material: string, points: [number, number][], x0: number, x1: number) => {
+    for (let i = 0; i < segments; i++) {
+      const [za, ya] = points[i];
+      const [zb, yb] = points[i + 1];
+      m.polygon(material, [[x0, yb, zb], [x1, yb, zb], [x1, ya, za], [x0, ya, za]]);
+    }
+  };
+  strip("polycarbonate", arch(0), -halfL, halfL);
+  // Closed ends, drawn from both sides.
+  for (const x of [-halfL, halfL]) {
+    const end = arch(0).map(([z, y]): Vec3 => [x, y, z]);
+    m.polygon("polycarbonate", end);
+    m.polygon("polycarbonate", [...end].reverse());
+  }
+  const ribs = Math.max(4, Math.round((halfL * 2) / 2.2));
+  for (let i = 0; i <= ribs; i++) {
+    const x = -halfL + (halfL * 2 * i) / ribs;
+    strip("white", arch(0.05), Math.max(-halfL, x - 0.07), Math.min(halfL, x + 0.07));
+  }
 }
 
 // Barrel vault over the lane between two halls: a segmental arch of blue
@@ -516,7 +586,7 @@ function addCourtyard(
   const court = (depth - crossWings * wing) / courts;
   const block = (cx: number, cz: number, w: number, d: number, entrance: boolean) => {
     m.setOrigin(cx, 0, cz);
-    addBlock(m, { width: w, depth: d, height, storeys, roof: "flat", wall: "render", entrance, flatTop: roofMaterial });
+    addBlock(m, { width: w, depth: d, height, storeys, roof: "flat", wall: "render", entrance: entrance ? 1 : 0, flatTop: roofMaterial });
   };
   block(-width / 2 + wing / 2, 0, wing, depth, false);
   block(width / 2 - wing / 2, 0, wing, depth, false);
@@ -600,6 +670,50 @@ function addKiosk(m: ModelBuilder, width: number, depth: number, height: number)
   groundShade(m, halfW + 0.15, halfD + 0.15);
 }
 
+// Open parking shed: no walls, only steel posts and a run of low pitched
+// roofs of trapezoidal sheet side by side, ridges along x (width), gutters
+// in the valleys.
+function addParkingShed(m: ModelBuilder, width: number, depth: number, height: number, bays: number, roof: string) {
+  const halfW = width / 2;
+  const halfD = depth / 2;
+  const bay = depth / bays;
+  const rise = parkingRise(bay);
+  const top = height + rise;
+  for (let i = 0; i < bays; i++) {
+    const z0 = -halfD + i * bay;
+    const z1 = z0 + bay;
+    const zr = z0 + bay / 2;
+    // North and south slopes; U along the shed so the ribs run downhill.
+    // Each slope starts somewhere else on the sheet texture, so the rust
+    // patches don't repeat from one slope to the next.
+    const offset = (n: number): [number, number] => [n * 5.3 + width * 0.37, n * 3.1 + depth * 0.61];
+    m.polygon(roof, [[halfW, height, z0], [-halfW, height, z0], [-halfW, top, zr], [halfW, top, zr]], offset(i * 2));
+    m.polygon(roof, [[-halfW, height, z1], [halfW, height, z1], [halfW, top, zr], [-halfW, top, zr]], offset(i * 2 + 1));
+    m.box("postSteel", [0, top + 0.03, zr], [width, 0.06, 0.2]);
+  }
+  // Gutters along the eaves and valleys.
+  for (let i = 0; i <= bays; i++) {
+    m.box("postSteel", [0, height - 0.08, -halfD + i * bay], [width + 0.1, 0.16, 0.18], true);
+  }
+  // Frames about every 6 m: a pitched rafter over each span, posts at
+  // every gutter line.
+  const spans = Math.max(1, Math.round(width / 6));
+  for (let j = 0; j <= spans; j++) {
+    const x = -halfW + 0.12 + ((width - 0.24) * j) / spans;
+    for (let i = 0; i < bays; i++) {
+      const z0 = -halfD + i * bay;
+      m.bar("postSteel", [x, height - 0.05, z0], [x, top - 0.05, z0 + bay / 2], 0.12);
+      m.bar("postSteel", [x, top - 0.05, z0 + bay / 2], [x, height - 0.05, z0 + bay], 0.12);
+    }
+    for (let i = 0; i <= bays; i++) {
+      const z = Math.max(-halfD + 0.1, Math.min(halfD - 0.1, -halfD + i * bay));
+      m.box("postSteel", [x, height / 2, z], [0.16, height, 0.16]);
+    }
+  }
+}
+
+const PARKING_ROOFS = { blue: "parkingRoofBlue", rusty: "parkingRoofRusty", red: "parkingRoofRed" } as const;
+
 const CLADDING = { blue: "cladBlue", white: "cladWhite" } as const;
 const ROOFING = { blue: "roofBlue", lightBlue: "roofLightBlue" } as const;
 const ROOF_COLORS: Record<RoofColor, string> = { dark: "roofDark", navy: "roofNavy", grey: "roofGrey", white: "white" };
@@ -652,7 +766,7 @@ export function buildBuildingModel(building: BuildingData): ModelPart[] {
         storeys: 2,
         roof: "flat",
         wall: "renderGrey",
-        entrance: true,
+        entrance: 1,
       });
     }
   } else if (style.kind === "office") {
@@ -663,10 +777,11 @@ export function buildBuildingModel(building: BuildingData): ModelPart[] {
       storeys: style.storeys,
       roof: style.roof,
       wall: "render",
-      entrance: true,
+      entrance: style.entrance === "north" ? -1 : 1,
       roofMaterial: ROOF_COLORS[style.roofColor ?? "dark"],
       flatTop: style.roofColor ? ROOF_COLORS[style.roofColor] : undefined,
       rooflight: style.rooflight,
+      skylight: style.skylight,
     });
   } else if (style.kind === "canopy") {
     addCanopy(m, width, depth, height);
@@ -676,6 +791,8 @@ export function buildBuildingModel(building: BuildingData): ModelPart[] {
     addVault(m, width, depth, height);
   } else if (style.kind === "treatment") {
     addTreatment(m, width, depth);
+  } else if (style.kind === "parking") {
+    addParkingShed(m, width, depth, height, style.bays, PARKING_ROOFS[style.roof]);
   } else {
     addKiosk(m, width, depth, height);
   }

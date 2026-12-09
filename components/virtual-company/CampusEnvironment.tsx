@@ -5,6 +5,12 @@ import {
   FIELDS,
   GATE,
   LAWNS,
+  PARKING_COURT,
+  PARKING_CROSSINGS,
+  PARKING_MARKS,
+  PARKING_OPENINGS,
+  PARKING_OUTLINE,
+  PARKING_PAVING,
   PAVEMENTS,
   PUBLIC_ROAD,
   ROADS,
@@ -20,7 +26,7 @@ import GateSigns, { SIDE_GATE_ENDS, addMonument, addSideGate } from "./FrontGate
 
 // Flat ground surfaces: they receive shadows but cannot cast one onto
 // anything, so they are left out of the shadow pass.
-const GROUND = new Set(["farmland", "publicRoad", "roadPaint", "linePaint", "concrete", "yard", "grass", "asphalt"]);
+const GROUND = new Set(["farmland", "publicRoad", "roadPaint", "linePaint", "concrete", "yard", "grass", "asphalt", "courtOrange", "courtBlue"]);
 const castsShadow = (material: string) => !GROUND.has(material) && !material.startsWith("#");
 import { ModelBuilder } from "./meshBuilder";
 
@@ -197,6 +203,63 @@ function addFence(m: ModelBuilder) {
   addSideGate(m);
 }
 
+// Ground of the parking compound across the road (its sheds are buildings):
+// lawn inside the boundary, paving, crossings, the basketball court and the
+// low blue-and-white kerb wall round it. Roads are drawn with the others.
+function addParking(m: ModelBuilder) {
+  m.floor("grass", PARKING_OUTLINE, 0.005);
+  for (const paving of PARKING_PAVING) m.floor("yard", paving, 0.015);
+
+  // Zebra crossings: bars along the central road, stepping across it; and
+  // bars along the public road, stepping across that.
+  const central = bounds(PARKING_CROSSINGS.central);
+  for (let x = central.x0 + 0.2; x < central.x1 - 0.3; x += 0.9) m.top("roadPaint", x, x + 0.45, central.z0, central.z1, 0.035);
+  const across = bounds(PARKING_CROSSINGS.publicRoad);
+  for (let z = across.z0 + 0.2; z < across.z1 - 0.3; z += 0.9) m.top("roadPaint", across.x0, across.x1, z, z + 0.45, -0.04);
+
+  for (const mark of PARKING_MARKS) {
+    const { x0, x1, z0, z1 } = bounds(mark);
+    m.top("roadPaint", x0, x1, z0, z1, 0.03);
+  }
+
+  // Court: blue surround, orange playing area, white lines.
+  const court = bounds(PARKING_COURT);
+  m.top("courtBlue", court.x0, court.x1, court.z0, court.z1, 0.025);
+  const inset = 0.6;
+  m.top("courtOrange", court.x0 + inset, court.x1 - inset, court.z0 + inset * 1.5, court.z1 - inset * 1.5, 0.03);
+  const line = 0.06;
+  const [cx0, cx1, cz0, cz1] = [court.x0 + inset, court.x1 - inset, court.z0 + inset * 1.5, court.z1 - inset * 1.5];
+  m.top("roadPaint", cx0, cx1, cz0, cz0 + line, 0.035);
+  m.top("roadPaint", cx0, cx1, cz1 - line, cz1, 0.035);
+  m.top("roadPaint", cx0, cx0 + line, cz0, cz1, 0.035);
+  m.top("roadPaint", cx1 - line, cx1, cz0, cz1, 0.035);
+  m.top("roadPaint", cx0, cx1, PARKING_COURT.z - line / 2, PARKING_COURT.z + line / 2, 0.035);
+  const steps = 24;
+  const radius = Math.min(cx1 - cx0, cz1 - cz0) * 0.18;
+  for (let i = 0; i < steps; i++) {
+    const a0 = (i / steps) * Math.PI * 2;
+    const a1 = ((i + 1) / steps) * Math.PI * 2;
+    const at = (r: number, a: number): [number, number, number] => [PARKING_COURT.x + r * Math.cos(a), 0.035, PARKING_COURT.z + r * Math.sin(a)];
+    m.polygon("roadPaint", [at(radius - line, a1), at(radius, a1), at(radius, a0), at(radius - line, a0)]);
+  }
+
+  // Kerb wall in metre-long blocks, blue and white in turn.
+  for (let i = 0; i < PARKING_OUTLINE.length; i++) {
+    if (PARKING_OPENINGS.has(i)) continue;
+    const from = PARKING_OUTLINE[i];
+    const to = PARKING_OUTLINE[(i + 1) % PARKING_OUTLINE.length];
+    const length = Math.hypot(to[0] - from[0], to[1] - from[1]);
+    const blocks = Math.max(1, Math.round(length));
+    for (let b = 0; b < blocks; b++) {
+      const t0 = b / blocks;
+      const t1 = (b + 1) / blocks;
+      const a: Point = [from[0] + (to[0] - from[0]) * t0, from[1] + (to[1] - from[1]) * t0];
+      const c: Point = [from[0] + (to[0] - from[0]) * t1, from[1] + (to[1] - from[1]) * t1];
+      m.wall(b % 2 ? "white" : "gateBlue", a, c, 0, 0.5, 0.2);
+    }
+  }
+}
+
 const dummy = new Object3D();
 const tint = new Color();
 const LEAF_GREENS = ["#4f9a52", "#5aa85c", "#468c4a", "#63b066"];
@@ -260,6 +323,7 @@ function CampusEnvironment() {
     addGround(m);
     addFence(m);
     addMonument(m);
+    addParking(m);
     return m.build();
   }, []);
 

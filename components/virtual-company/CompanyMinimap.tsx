@@ -1,7 +1,7 @@
 import type { RefObject } from "react";
 import type { BuildingData } from "@/lib/virtual-company/buildings";
 import { SITE } from "@/lib/virtual-company/companyConfig";
-import { GATE, MONUMENT, ROADS, SIDE_GATE, SITE_OUTLINE, southFenceZ } from "@/lib/virtual-company/siteLayout";
+import { GATE, MONUMENT, PARKING_OUTLINE, ROADS, SIDE_GATE, SITE_OUTLINE, southFenceZ } from "@/lib/virtual-company/siteLayout";
 
 const WIDTH = SITE.maxX - SITE.minX;
 const DEPTH = SITE.maxZ - SITE.minZ;
@@ -18,6 +18,7 @@ const FILL: Record<BuildingData["style"]["kind"], string> = {
   courtyard: "#475569",
   treatment: "#64748b",
   kiosk: "#475569",
+  parking: "#8fb3dc",
 };
 
 // Plan view of the site with north up: the fenced grounds, roads and every
@@ -43,6 +44,7 @@ export default function CompanyMinimap({
           className="absolute inset-0 h-full w-full overflow-visible"
         >
           <polygon points={SITE_OUTLINE.map((point) => point.join(",")).join(" ")} fill="#e2e8f0" stroke="#94a3b8" strokeWidth={1.2} />
+          <polygon points={PARKING_OUTLINE.map((point) => point.join(",")).join(" ")} fill="#dbe7d3" stroke="#94a3b8" strokeWidth={1.2} />
           {ROADS.map((road) => (
             <rect
               key={`${road.x},${road.z}`}

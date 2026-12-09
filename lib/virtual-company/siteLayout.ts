@@ -1,4 +1,4 @@
-import { BUILDINGS, HI_FRAME, LAYOUT_SPREAD, frameToSite, spread, type Frame } from "./buildings";
+import { BUILDINGS, HI_FRAME, LAYOUT_SPREAD, frameToSite, parkingSite, spread, type Frame } from "./buildings";
 
 // Everything on the grounds that is not a building: the fence line, roads,
 // lawns, trees and the fields around the site. Read by the environment
@@ -130,6 +130,55 @@ const siteRect = (minX: number, maxX: number, minZ: number, maxZ: number): Rect 
   depth: maxZ - minZ,
 });
 
+// ------------------------------------------------------------ parking
+//
+// The ground of the parking compound across the road (the sheds are in
+// buildings.ts), written in the pixels of its aerial photo like the sheds.
+const pp = (points: [number, number][]): Point[] => points.map(([x, y]) => parkingSite(x, y));
+const parkingRect = (px0: number, px1: number, py0: number, py1: number): Rect => {
+  const [x0, z0] = parkingSite(px0, py0);
+  const [x1, z1] = parkingSite(px1, py1);
+  return siteRect(x0, x1, z0, z1);
+};
+
+// Boundary of the compound, a low blue-and-white kerb wall, open where the
+// central road and the east road meet the public road (PARKING_OPENINGS:
+// indices of the edges left open).
+export const PARKING_OUTLINE: Point[] = pp([
+  [150, 65], [745, 65], [850, 65], [1478, 65], [1522, 65],
+  [1522, 900], [1514, 928], [1496, 945], [1470, 952],
+  [150, 952], [100, 942], [65, 907], [45, 852],
+  [45, 685], [280, 685], [280, 295], [205, 295], [205, 210], [150, 210],
+]);
+export const PARKING_OPENINGS = new Set([1, 3]);
+
+// Paving: the west block round and under its sheds, and the pads of the
+// east sheds. The rest inside the boundary is lawn.
+export const PARKING_PAVING: Point[][] = [
+  pp([[150, 65], [745, 65], [745, 952], [150, 952], [100, 942], [65, 907], [45, 852], [45, 685], [280, 685], [280, 295], [205, 295], [205, 210], [150, 210]]),
+  pp([[855, 275], [1478, 275], [1478, 468], [855, 468]]),
+  pp([[1022, 468], [1478, 468], [1478, 878], [1022, 878]]),
+];
+// The central road from the public road down to the south fence, and the
+// narrow road down the east side.
+export const PARKING_ROADS: Rect[] = [parkingRect(745, 850, 60, 952), parkingRect(1478, 1516, 60, 948)];
+// Zebra crossings: across the central road between the west sheds, and
+// across the public road west of the compound.
+export const PARKING_CROSSINGS = {
+  central: parkingRect(748, 847, 365, 383),
+  publicRoad: parkingRect(275, 297, -33, 60),
+};
+// Basketball court at the west end of the yard, and two painted bays.
+export const PARKING_COURT = parkingRect(80, 130, 720, 810);
+export const PARKING_MARKS: Rect[] = [parkingRect(465, 480, 868, 905), parkingRect(650, 665, 868, 905)];
+
+const PARKING_TREES: Tree[] = [
+  // Row along the south edge of the yard.
+  ...Array.from({ length: 9 }, (_, i) => parkingSite(262 + i * 55, 932)),
+  // Round the curved west corner.
+  ...pp([[28, 700], [24, 745], [28, 792], [42, 838], [68, 882], [104, 914], [142, 934]]),
+].map(([x, z], i) => ({ x, z, scale: i < 9 ? 0.6 : 0.45 }));
+
 export const ROADS: Rect[] = [
   // Front yard between the main row and the south row.
   rect(25, 239.6, 100.5, 118.5),
@@ -142,25 +191,29 @@ export const ROADS: Rect[] = [
   rect(-83.5, -4, 52.5, 55.5),
   // Road west of Building P, and the road between P / L2 and Building Z.
   rect(-31, -28, -72, -25.5),
-  rect(-28, 72, -21.5, -14.5),
+  rect(-28, 72, -26, -23),
   // Production H/I: west, north and east roads and the yard to the south.
   // (L1, L2 and the north store reach right up to H, so the west road only
   // runs north of them.)
   frameRect(HI_FRAME, -8, -2, -115.5, -82),
   frameRect(HI_FRAME, -8, 95, -115.5, -111),
   frameRect(HI_FRAME, 90, 95, -111, 7),
-  frameRect(HI_FRAME, -2, 90, 1, 7),
+  frameRect(HI_FRAME, -2, 90, 0.5, 3.5),
   // Road behind the panel room, and the narrow road down the east side of
   // Factory A.
-  rect(168, 246.5, -17.5, -13.5),
+  rect(165, 246.5, -19.5, -15.5),
   rect(236.3, 239.6, -13.5, 122),
   // Lanes between the halls of the south row, and the road along the
   // inside of the south fence up to the gatehouse.
   rect(38.5, 46, 118.5, 180),
   siteRect(DRIVE.west, DRIVE.east, 118.5 * k, 199.5 * k),
-  rect(0, 134, 199.5, 209.5),
+  // (It passes north of the gate office, which stands against the fence.)
+  rect(0, 102.5, 199.5, 209.5),
+  rect(102.5, 134, 199.5, 202.5),
   // Through the side gate out to the public road.
   siteRect(SIDE_GATE.minX, SIDE_GATE.maxX, 209.5 * k, (FRONT_Z + 3) * k),
+  // Parking compound across the road.
+  ...PARKING_ROADS,
   // Gate road, from the public road up between the gate canopy and the
   // office; the road across the front of the office; and the road down its
   // east side.
@@ -222,8 +275,6 @@ export const TREES: Tree[] = [
   // Garden between the canteen and the office: two rows of three.
   ...treeLine(179, 203, 157.5, 157.5, 3, 5),
   ...treeLine(179, 203, 164.5, 164.5, 3, 6),
-  // Along the east side of Factory A.
-  ...treeLine(243, 243, 36, 72, 7, 7),
   // Front of the office: a row along the fence, small trees either side of
   // the drop-off, and the hedge trees beside the gate canopy.
   ...treeLine(172.5, 218, 208.2, 208.2, 10, 8, 0.55),
@@ -232,6 +283,7 @@ export const TREES: Tree[] = [
   ...treeLine(161.5, 161.5, 180, 208, 6, 11, 0.5),
   // Clipped shrubs along the median.
   ...MEDIAN_SHRUBS.map(([x, z]) => ({ x, z, scale: 0.18 })),
+  ...PARKING_TREES,
 ];
 
 // Grass inside the fence.

@@ -225,6 +225,47 @@ const bricks: Painter = (context, size, random) => {
   }
 };
 
+// Trapezoidal roof sheet on a parking shed, as in the aerial photo: ribs
+// running down the slope (along V), in faded sheets of slightly different
+// tone, with rust patches and replaced maroon sheets. The canvas covers
+// PARKING_SHEET metres each way so the patches don't visibly repeat.
+const PARKING_SHEET = 16;
+const shedRoof =
+  (base: [number, number, number], rust: number, maroon: number): Painter =>
+  (context, size, random) => {
+    const metre = size / PARKING_SHEET;
+    // Sheets about a metre wide, each a little lighter or darker.
+    for (let x = 0; x < size; x += metre) {
+      const shift = (random() - 0.5) * 22;
+      context.fillStyle = `rgb(${base[0] + shift},${base[1] + shift},${base[2] + shift})`;
+      context.fillRect(x, 0, metre + 1, size);
+    }
+    // Replaced sheets: whole sheets, a few metres down the slope.
+    for (let i = 0; i < maroon; i++) {
+      context.fillStyle = `rgb(${124 + random() * 18},${52 + random() * 10},${50 + random() * 8})`;
+      const width = Math.ceil(random() * 3) * metre;
+      context.fillRect(Math.floor((random() * size) / metre) * metre, random() * size, width, (2 + random() * 5) * metre);
+    }
+    // Rust: dull brown streaks running down the slope, in small clusters.
+    for (let i = 0; i < rust; i++) {
+      const cx = random() * size;
+      const cy = random() * size;
+      const streaks = 2 + Math.floor(random() * 5);
+      for (let j = 0; j < streaks; j++) {
+        context.fillStyle = `rgba(${150 + random() * 22},${92 + random() * 18},${68 + random() * 12},${0.55 + random() * 0.35})`;
+        context.fillRect(cx + (random() - 0.5) * 2.5 * metre, cy + (random() - 0.5) * 1.5 * metre, (0.15 + random() * 0.6) * metre, (0.6 + random() * 2.4) * metre);
+      }
+    }
+    // Trapezoid ribs every 25 cm: a dark and a light line each.
+    const rib = metre / 4;
+    for (let x = 0; x < size; x += rib) {
+      context.fillStyle = "rgba(0,0,0,0.16)";
+      context.fillRect(x, 0, Math.max(1, rib * 0.18), size);
+      context.fillStyle = "rgba(255,255,255,0.12)";
+      context.fillRect(x + rib * 0.2, 0, Math.max(1, rib * 0.14), size);
+    }
+  };
+
 // Soft dark band used where walls meet the ground.
 const groundShade: Painter = (context, size) => {
   const gradient = context.createLinearGradient(0, 0, 0, size);
@@ -272,6 +313,13 @@ function createMaterials(): Record<string, Material> {
     });
   const painted = (color: string, roughness = 0.7, metalness = 0) =>
     new MeshStandardMaterial({ color, roughness, metalness });
+  const parkingSheet = (canvas: HTMLCanvasElement) =>
+    new MeshStandardMaterial({
+      map: texture(canvas, PARKING_SHEET, PARKING_SHEET),
+      metalness: 0.3,
+      roughness: 0.6,
+      side: DoubleSide,
+    });
 
   const shade = texture(paint(64, 1, groundShade), 1, GROUND_SHADE_WIDTH);
   shade.wrapT = ClampToEdgeWrapping;
@@ -369,6 +417,14 @@ function createMaterials(): Record<string, Material> {
     }),
     rubble: new MeshStandardMaterial({ map: texture(paint(128, 32, rubbleStone), 0.9, 0.9), roughness: 1 }),
     wire: painted("#3a3c40", 0.4, 0.7),
+    // Parking sheds: roofs seen from below too, and their steelwork (kept
+    // out of the distance-culled "steel" detail layer).
+    parkingRoofBlue: parkingSheet(paint(512, 41, shedRoof([160, 196, 234], 5, 0))),
+    parkingRoofRusty: parkingSheet(paint(512, 42, shedRoof([160, 196, 234], 16, 3))),
+    parkingRoofRed: parkingSheet(paint(512, 43, shedRoof([132, 56, 54], 3, 0))),
+    postSteel: painted("#8e9aa8", 0.5, 0.5),
+    courtOrange: painted("#e8833a", 0.8),
+    courtBlue: painted("#2f7fd3", 0.8),
     // Side gate and monument.
     brick: new MeshStandardMaterial({ map: texture(paint(128, 33, bricks), 0.92, 0.6), roughness: 0.9 }),
     gateBlue: painted("#1f78d1", 0.45, 0.35),

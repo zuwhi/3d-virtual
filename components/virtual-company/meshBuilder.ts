@@ -12,7 +12,8 @@ class PartBuilder {
 
   // A convex polygon, corners anticlockwise as seen from outside.
   // U runs along the first edge; V is perpendicular to it in the face.
-  polygon(points: Vec3[]) {
+  // `uvOffset` shifts where on the texture the face starts, in metres.
+  polygon(points: Vec3[], uvOffset: [number, number] = [0, 0]) {
     const [a, b] = points;
     const last = points[points.length - 1];
     const ux = b[0] - a[0];
@@ -38,7 +39,7 @@ class PartBuilder {
       const dz = p[2] - a[2];
       this.positions.push(p[0], p[1], p[2]);
       this.normals.push(nx, ny, nz);
-      this.uvs.push(dx * u[0] + dy * u[1] + dz * u[2], dx * v[0] + dy * v[1] + dz * v[2]);
+      this.uvs.push(dx * u[0] + dy * u[1] + dz * u[2] + uvOffset[0], dx * v[0] + dy * v[1] + dz * v[2] + uvOffset[1]);
     };
     for (let i = 1; i < points.length - 1; i++) {
       push(points[0]);
@@ -76,14 +77,17 @@ export class ModelBuilder {
     this.origin = [x, y, z];
   }
 
-  polygon(material: string, points: Vec3[]) {
+  polygon(material: string, points: Vec3[], uvOffset?: [number, number]) {
     let part = this.parts.get(material);
     if (!part) {
       part = new PartBuilder();
       this.parts.set(material, part);
     }
     const [ox, oy, oz] = this.origin;
-    part.polygon(points.map(([x, y, z]): Vec3 => [x + ox, y + oy, z + oz]));
+    part.polygon(
+      points.map(([x, y, z]): Vec3 => [x + ox, y + oy, z + oz]),
+      uvOffset,
+    );
   }
 
   // Vertical faces at a fixed z or x, between x0..x1 / z0..z1 and y0..y1.

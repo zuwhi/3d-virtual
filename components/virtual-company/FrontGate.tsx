@@ -288,7 +288,7 @@ const SIGNS: Sign[] = [
     position: [leftSignX, 1.75, FACE_Z + 0.02],
     make: () =>
       signTexture(1.7, 1.5, "#ffffff", "#9ca3af", [
-        { text: "PERGUDANGAN", size: 0.17, color: "#1d4fb8" },
+        { text: "HWASEUNG", size: 0.17, color: "#1d4fb8" },
         { text: "HWI", size: 0.26, color: "#111827" },
       ]),
   },

@@ -12,8 +12,9 @@ const WALL = 0.35;
 // Office storey height, for the ground-floor ceiling.
 const STOREY = 3.6;
 
-// Kinds with no inside to visit: open roofs and the treatment plant.
-const NOT_ENTERABLE = new Set<BuildingData["style"]["kind"]>(["vault", "canopy", "treatment"]);
+// Kinds with no inside to visit: open roofs, parking sheds and the
+// treatment plant.
+const NOT_ENTERABLE = new Set<BuildingData["style"]["kind"]>(["vault", "canopy", "treatment", "parking"]);
 
 export function isEnterable(building: BuildingData): boolean {
   return !NOT_ENTERABLE.has(building.style.kind);
