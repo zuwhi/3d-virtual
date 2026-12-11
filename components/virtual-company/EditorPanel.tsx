@@ -1,7 +1,7 @@
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { BUILDINGS } from "@/lib/virtual-company/buildings";
 import { isEnterable } from "@/lib/virtual-company/interior";
-import { PICTURE_SIZE, clampSize, pictureHeight, type Picture } from "@/lib/virtual-company/annotations";
+import { CAPTION_MAX, PICTURE_SIZE, clampSize, pictureHeight, type Picture } from "@/lib/virtual-company/annotations";
 import type { Annotations } from "./useAnnotations";
 import { turnPicture } from "./WallPictures";
 
@@ -21,18 +21,11 @@ const plain = `${button} bg-slate-100 text-slate-700 hover:bg-slate-200`;
 const primary = `${button} bg-blue-500 text-white hover:bg-blue-600`;
 const danger = `${button} bg-red-50 text-red-600 hover:bg-red-100`;
 
-function Thumbnail({ image, className }: { image: Blob; className: string }) {
-  const [url, setUrl] = useState<string | null>(null);
-  useEffect(() => {
-    const objectUrl = URL.createObjectURL(image);
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- object URL lives as long as the thumbnail
-    setUrl(objectUrl);
-    return () => URL.revokeObjectURL(objectUrl);
-  }, [image]);
+function Thumbnail({ src, className }: { src: string; className: string }) {
   return (
     <div
       className={`shrink-0 rounded-md bg-slate-200 bg-contain bg-center bg-no-repeat ${className}`}
-      style={url ? { backgroundImage: `url(${url})` } : undefined}
+      style={src ? { backgroundImage: `url("${src.replace(/"/g, "%22")}")` } : undefined}
     />
   );
 }
@@ -142,7 +135,7 @@ function SelectedPicture({ picture, annotations }: { picture: Picture; annotatio
   return (
     <div className="flex flex-col gap-2.5 rounded-xl border border-blue-200 bg-blue-50/60 p-2.5">
       <div className="flex items-center gap-2">
-        <Thumbnail image={picture.image} className="h-12 w-12" />
+        <Thumbnail src={picture.imageUrl} className="h-12 w-12" />
         <input
           value={picture.label}
           maxLength={60}
@@ -151,6 +144,20 @@ function SelectedPicture({ picture, annotations }: { picture: Picture; annotatio
           aria-label="Picture name"
         />
       </div>
+      <label className="flex flex-col gap-0.5 text-[11px] font-semibold text-slate-600">
+        Caption
+        <textarea
+          value={picture.caption ?? ""}
+          maxLength={CAPTION_MAX}
+          rows={3}
+          placeholder="Optional text shown under the picture"
+          onChange={(event) => updatePicture(picture.id, { caption: event.target.value })}
+          className="resize-y rounded-md border border-slate-300 bg-white px-2 py-1 text-xs font-normal text-slate-800 outline-none placeholder:text-slate-400 focus:border-blue-500"
+        />
+        <span className="self-end text-[10px] font-normal text-slate-400">
+          {(picture.caption ?? "").length}/{CAPTION_MAX}
+        </span>
+      </label>
       <SizeEditor
         width={picture.width}
         height={pictureHeight(picture)}
@@ -200,7 +207,7 @@ function PicturesTab({ annotations, layFlat, onLayFlat }: { annotations: Annotat
       {placement ? (
         <div className="flex flex-col gap-2 rounded-xl border border-blue-200 bg-blue-50/60 p-2.5 text-xs text-slate-700">
           <div className="flex items-center gap-2">
-            <Thumbnail image={placement.image} className="h-10 w-10" />
+            <Thumbnail src={placement.imageUrl} className="h-10 w-10" />
             <p className="font-semibold leading-snug">
               {placement.pictureId ? "Moving picture." : "New picture."} Click a wall, roof or the ground to put it there.
             </p>
@@ -242,7 +249,7 @@ function PicturesTab({ annotations, layFlat, onLayFlat }: { annotations: Annotat
                     picture.id === selectedId ? "bg-blue-100 text-blue-800" : "text-slate-700 hover:bg-slate-100"
                   }`}
                 >
-                  <Thumbnail image={picture.image} className="h-8 w-8" />
+                  <Thumbnail src={picture.imageUrl} className="h-8 w-8" />
                   <span className="min-w-0 flex-1 truncate">{picture.label || "Picture"}</span>
                   <span className="text-[10px] font-medium text-slate-400">{picture.mount === "stand" ? "sign" : "wall"}</span>
                 </button>

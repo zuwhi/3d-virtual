@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import { useThree, type ThreeEvent } from "@react-three/fiber";
 import {
+  CanvasTexture,
   InstancedMesh,
   Matrix4,
   Mesh,
@@ -35,14 +36,13 @@ const basis = new Matrix4();
 const pointer = new Vector2();
 const turn = new Quaternion();
 
-function useBlobTexture(blob: Blob): Texture | null {
+// Loads an image (server or blob: URL) as a texture.
+function useImageTexture(url: string): Texture | null {
   const [texture, setTexture] = useState<Texture | null>(null);
   useEffect(() => {
-    const url = URL.createObjectURL(blob);
     let loaded: Texture | null = null;
     let cancelled = false;
     new TextureLoader().load(url, (result) => {
-      URL.revokeObjectURL(url);
       if (cancelled) {
         result.dispose();
         return;
@@ -57,7 +57,7 @@ function useBlobTexture(blob: Blob): Texture | null {
       loaded?.dispose();
       setTexture(null);
     };
-  }, [blob]);
+  }, [url]);
   return texture;
 }
 
@@ -105,11 +105,90 @@ function isShown(object: Object3D): boolean {
 
 // One picture: a print on a wall, or a signboard on two posts. No border:
 // a selected picture (or one being placed) is tinted blue instead.
+// Caption plate: dark text on a white plate as wide as the picture, with
+// as many lines as the text needs (up to CAPTION_LINES).
+const CAPTION_LINES = 6;
+const CAPTION_PX = 1024;
+
+function layoutCaption(text: string, width: number) {
+  // Line height in metres: readable from a few metres off, in step with the
+  // picture's size.
+  const line = Math.min(1.2, Math.max(0.11, width * 0.075));
+  const scale = CAPTION_PX / width;
+  const font = Math.round(line * 0.66 * scale);
+  const pad = line * 0.45;
+  const canvas = document.createElement("canvas");
+  const context = canvas.getContext("2d");
+  if (!context) return null;
+  const fontSpec = `700 ${font}px system-ui, -apple-system, "Segoe UI", sans-serif`;
+  context.font = fontSpec;
+  const room = CAPTION_PX - pad * 2 * scale;
+
+  // Word wrap, breaking words too long for a line.
+  const lines: string[] = [];
+  for (const paragraph of text.split(/\r?\n/)) {
+    let current = "";
+    for (const word of paragraph.split(/\s+/).filter(Boolean)) {
+      let piece = word;
+      while (context.measureText(piece).width > room) {
+        let cut = piece.length - 1;
+        while (cut > 1 && context.measureText(piece.slice(0, cut)).width > room) cut--;
+        if (current) lines.push(current);
+        lines.push(piece.slice(0, cut));
+        current = "";
+        piece = piece.slice(cut);
+      }
+      const next = current ? `${current} ${piece}` : piece;
+      if (context.measureText(next).width > room && current) {
+        lines.push(current);
+        current = piece;
+      } else current = next;
+    }
+    lines.push(current);
+  }
+  while (lines.length && !lines[lines.length - 1]) lines.pop();
+  if (!lines.length) return null;
+  if (lines.length > CAPTION_LINES) {
+    lines.length = CAPTION_LINES;
+    lines[CAPTION_LINES - 1] = `${lines[CAPTION_LINES - 1].replace(/.{0,2}$/, "")}…`;
+  }
+
+  const plateHeight = lines.length * line + pad * 2;
+  canvas.width = CAPTION_PX;
+  canvas.height = Math.max(8, Math.round(plateHeight * scale));
+  context.fillStyle = "#ffffff";
+  context.fillRect(0, 0, canvas.width, canvas.height);
+  context.fillStyle = "#1e293b";
+  context.font = fontSpec;
+  context.textBaseline = "middle";
+  context.textAlign = "center";
+  lines.forEach((text, i) => context.fillText(text, CAPTION_PX / 2, (pad + (i + 0.5) * line) * scale));
+  const texture = new CanvasTexture(canvas);
+  texture.colorSpace = SRGBColorSpace;
+  texture.anisotropy = 8;
+  return { texture, height: plateHeight };
+}
+
+// The plate hangs under the picture, its top edge `gap` below the picture.
+function CaptionPlate({ text, width, top, ghost, onPointerDown }: { text: string; width: number; top: number; ghost: boolean; onPointerDown?: (event: ThreeEvent<PointerEvent>) => void }) {
+  const plate = useMemo(() => layoutCaption(text, width), [text, width]);
+  useEffect(() => () => plate?.texture.dispose(), [plate]);
+  if (!plate) return null;
+  const gap = Math.min(0.3, width * 0.03);
+  return (
+    <mesh position={[0, top - gap - plate.height / 2, 0]} onPointerDown={onPointerDown} renderOrder={1}>
+      <planeGeometry args={[width, plate.height]} />
+      <meshStandardMaterial map={plate.texture} emissiveMap={plate.texture} emissive="#ffffff" emissiveIntensity={0.35} roughness={0.8} transparent={ghost} opacity={ghost ? 0.7 : 1} polygonOffset polygonOffsetFactor={-4} />
+    </mesh>
+  );
+}
+
 function PictureModel({
   texture,
   width,
   height,
   mount,
+  caption,
   selected = false,
   ghost = false,
   onPointerDown,
@@ -118,11 +197,15 @@ function PictureModel({
   width: number;
   height: number;
   mount: PictureMount;
+  caption?: string;
   selected?: boolean;
   ghost?: boolean;
   onPointerDown?: (event: ThreeEvent<PointerEvent>) => void;
 }) {
   const opacity = ghost ? 0.7 : 1;
+  const plate = caption?.trim() ? (
+    <CaptionPlate text={caption.trim()} width={width} top={-height / 2} ghost={ghost} onPointerDown={onPointerDown} />
+  ) : null;
   const image = (
     <mesh onPointerDown={onPointerDown} renderOrder={1}>
       <planeGeometry args={[width, height]} />
@@ -156,7 +239,10 @@ function PictureModel({
             <boxGeometry args={[width, height, 0.08]} />
             <meshStandardMaterial color="#334155" roughness={0.6} transparent={ghost} opacity={opacity} />
           </mesh>
-          <group position={[0, 0, 0.042]}>{image}</group>
+          <group position={[0, 0, 0.042]}>
+            {image}
+            {plate}
+          </group>
         </group>
         {[-postX, postX].map((x) => (
           <mesh key={x} position={[x, postHeight / 2, -0.04 - post / 2]} castShadow={!ghost}>
@@ -168,7 +254,14 @@ function PictureModel({
     );
   }
 
-  return image;
+  return plate ? (
+    <group>
+      {image}
+      {plate}
+    </group>
+  ) : (
+    image
+  );
 }
 
 function PlacedPicture({
@@ -183,7 +276,7 @@ function PlacedPicture({
   selected: boolean;
   onGrab?: (picture: Picture, event: ThreeEvent<PointerEvent>) => void;
 }) {
-  const texture = useBlobTexture(picture.image);
+  const texture = useImageTexture(picture.imageUrl);
   const at = spot ?? picture;
   // Signboards cast shadows: redraw the shadow map when one moves or goes.
   const invalidate = useThree((state) => state.invalidate);
@@ -201,6 +294,7 @@ function PlacedPicture({
         width={picture.width}
         height={pictureHeight(picture)}
         mount={at.mount}
+        caption={picture.caption}
         selected={selected}
         onPointerDown={onGrab && ((event) => onGrab(picture, event))}
       />
@@ -210,7 +304,7 @@ function PlacedPicture({
 
 // A picture that is not on the site yet, at a spot: the one being placed,
 // or an empty frame where a dragged file would land.
-function GhostPicture({ image, width, height, spot }: { image?: Blob; width: number; height: number; spot: PlacementSpot }) {
+function GhostPicture({ image, width, height, spot }: { image?: string; width: number; height: number; spot: PlacementSpot }) {
   return (
     <group position={spot.position} quaternion={spot.quaternion}>
       {image ? <GhostWithImage image={image} width={width} height={height} mount={spot.mount} /> : <PictureModel texture={null} width={width} height={height} mount={spot.mount} ghost />}
@@ -218,8 +312,8 @@ function GhostPicture({ image, width, height, spot }: { image?: Blob; width: num
   );
 }
 
-function GhostWithImage({ image, width, height, mount }: { image: Blob; width: number; height: number; mount: PictureMount }) {
-  const texture = useBlobTexture(image);
+function GhostWithImage({ image, width, height, mount }: { image: string; width: number; height: number; mount: PictureMount }) {
+  const texture = useImageTexture(image);
   return <PictureModel texture={texture} width={width} height={height} mount={mount} ghost />;
 }
 
@@ -446,7 +540,7 @@ export default function WallPictures({
             onGrab={grabbable ? onGrab : undefined}
           />
         ))}
-      {placement && spot && <GhostPicture image={placement.image} width={placement.width} height={placement.height} spot={spot} />}
+      {placement && spot && <GhostPicture image={placement.imageUrl} width={placement.width} height={placement.height} spot={spot} />}
       {dropSpot && <GhostPicture width={dropWidth} height={dropWidth * 0.75} spot={dropSpot} />}
     </>
   );

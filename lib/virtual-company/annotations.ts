@@ -1,7 +1,8 @@
 // Things the visitor adds to the campus: their own names for the buildings,
-// and pictures stuck onto walls or stood up as signboards. Both are kept in
-// the browser, so they survive a reload: names in localStorage, pictures
-// (with their image files) in IndexedDB.
+// and pictures stuck onto walls or stood up as signboards. Both are kept on
+// the GAMA server (see api.ts). Earlier versions kept them in the browser
+// (names in localStorage, pictures in IndexedDB); the "legacy" functions
+// below read that data once so it can be moved to the server.
 
 export type Vec3 = [number, number, number];
 export type Quat = [number, number, number, number];
@@ -12,9 +13,14 @@ export type Quat = [number, number, number, number];
 export type PictureMount = "wall" | "stand";
 
 export interface Picture {
+  // Server id, or a temporary one ("tmp-…") while the picture is uploading.
   id: string;
   label: string;
-  image: Blob;
+  // Text shown on a plate under the picture; empty or missing for none.
+  caption?: string;
+  // Where the image is loaded from: on the server, or a blob: URL for one
+  // added during this visit.
+  imageUrl: string;
   // Width / height of the image.
   aspect: number;
   // Point on the surface (wall) or on the ground (stand), site coordinates.
@@ -29,7 +35,10 @@ export interface Picture {
   createdAt: number;
 }
 
-export const PICTURE_WIDTH = { min: 0.3, max: 60, wall: 4, stand: 3 } as const;
+// Longest caption, in characters.
+export const CAPTION_MAX = 300;
+
+export const PICTURE_WIDTH ={ min: 0.3, max: 60, wall: 4, stand: 3 } as const;
 // Limits for either side of a picture, in metres.
 export const PICTURE_SIZE = { min: PICTURE_WIDTH.min, max: PICTURE_WIDTH.max } as const;
 
@@ -41,11 +50,11 @@ export function pictureHeight(picture: Pick<Picture, "width" | "height" | "aspec
 // Height of the bottom of a signboard above the ground.
 export const STAND_CLEARANCE = 1;
 
-// ---------------------------------------------------------------- names
+// ---------------------------------------------------------------- legacy browser storage
 
 const NAMES_KEY = "virtual-company:building-names";
 
-export function loadBuildingNames(): Record<string, string> {
+export function loadLegacyNames(): Record<string, string> {
   try {
     const stored = JSON.parse(localStorage.getItem(NAMES_KEY) ?? "{}");
     return stored && typeof stored === "object" ? stored : {};
@@ -54,15 +63,16 @@ export function loadBuildingNames(): Record<string, string> {
   }
 }
 
-export function saveBuildingNames(names: Record<string, string>): void {
+export function clearLegacyNames(): void {
   try {
-    localStorage.setItem(NAMES_KEY, JSON.stringify(names));
+    localStorage.removeItem(NAMES_KEY);
   } catch {
-    // Storage full or blocked: the names still apply until the page closes.
+    // Storage blocked: nothing to clear.
   }
 }
 
-// ---------------------------------------------------------------- pictures
+// A picture as it was kept in IndexedDB, with its image file.
+export type LegacyPicture = Omit<Picture, "imageUrl"> & { image: Blob };
 
 const DB_NAME = "virtual-company";
 const STORE = "pictures";
@@ -95,7 +105,7 @@ const isNumbers = (value: unknown, length: number) =>
   Array.isArray(value) && value.length === length && value.every((n) => Number.isFinite(n));
 
 // Skips records that are damaged or from an older format.
-function isPicture(value: Picture): boolean {
+function isLegacyPicture(value: LegacyPicture): boolean {
   return (
     typeof value?.id === "string" &&
     value.image instanceof Blob &&
@@ -104,26 +114,27 @@ function isPicture(value: Picture): boolean {
     Number.isFinite(value.width) &&
     value.width > 0 &&
     (value.height === undefined || (Number.isFinite(value.height) && value.height > 0)) &&
+    (value.caption === undefined || typeof value.caption === "string") &&
     isNumbers(value.position, 3) &&
     isNumbers(value.quaternion, 4) &&
     (value.mount === "wall" || value.mount === "stand")
   );
 }
 
-export async function loadPictures(): Promise<Picture[]> {
+export async function loadLegacyPictures(): Promise<LegacyPicture[]> {
+  if (typeof indexedDB === "undefined") return [];
   try {
-    const pictures = await withStore<Picture[]>("readonly", (store) => store.getAll());
-    return pictures.filter(isPicture).sort((a, b) => a.createdAt - b.createdAt);
+    // Only open the database if it is there: opening creates it.
+    const databases = await indexedDB.databases?.();
+    if (databases && !databases.some((db) => db.name === DB_NAME)) return [];
+    const pictures = await withStore<LegacyPicture[]>("readonly", (store) => store.getAll());
+    return pictures.filter(isLegacyPicture).sort((a, b) => a.createdAt - b.createdAt);
   } catch {
     return [];
   }
 }
 
-export function savePicture(picture: Picture): Promise<unknown> {
-  return withStore("readwrite", (store) => store.put(picture));
-}
-
-export function deletePicture(id: string): Promise<unknown> {
+export function deleteLegacyPicture(id: string): Promise<unknown> {
   return withStore("readwrite", (store) => store.delete(id));
 }
 
@@ -157,6 +168,12 @@ export async function prepareImage(file: Blob, label = "Picture"): Promise<Prepa
   );
   return { image, aspect: width / height, label };
 }
+
+export function tempId(): string {
+  return `tmp-${newId()}`;
+}
+
+export const isTempId = (id: string) => id.startsWith("tmp-");
 
 export function newId(): string {
   return typeof crypto !== "undefined" && "randomUUID" in crypto

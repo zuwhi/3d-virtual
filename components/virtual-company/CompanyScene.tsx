@@ -336,6 +336,8 @@ export default function CompanyScene() {
         onLeave={leaveBuilding}
         onToggleLabels={() => setLabelsVisible((current) => !current)}
         onToggleEditing={() => setEditMode(!editing)}
+        notice={editing ? null : annotations.error}
+        onDismissNotice={() => annotations.setError(null)}
       />
       {editing && (
         <EditorPanel

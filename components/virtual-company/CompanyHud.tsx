@@ -31,6 +31,8 @@ export default function CompanyHud({
   onLeave,
   onToggleLabels,
   onToggleEditing,
+  notice,
+  onDismissNotice,
 }: {
   labelsVisible: boolean;
   editing: boolean;
@@ -41,6 +43,9 @@ export default function CompanyHud({
   onLeave: () => void;
   onToggleLabels: () => void;
   onToggleEditing: () => void;
+  // A problem saving or loading names and pictures, shown until dismissed.
+  notice: string | null;
+  onDismissNotice: () => void;
 }) {
   const [controlsOpen, setControlsOpen] = useState(false);
   return (
@@ -59,6 +64,17 @@ export default function CompanyHud({
           {editing ? "Done editing" : "Edit names & pictures"}
         </button>
       </div>
+
+      {notice && (
+        <div className="absolute inset-x-0 top-16 flex justify-center px-3 sm:top-4">
+          <div role="alert" className="pointer-events-auto flex max-w-md items-center gap-3 rounded-full bg-red-600/90 py-1.5 pl-4 pr-1.5 text-xs font-semibold text-white shadow-lg backdrop-blur">
+            <span>{notice}</span>
+            <button type="button" onClick={onDismissNotice} className="rounded-full bg-white/15 px-2.5 py-1 hover:bg-white/25" aria-label="Dismiss">
+              ✕
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Going in and out of buildings. */}
       {(insideName || nearbyName) && (
