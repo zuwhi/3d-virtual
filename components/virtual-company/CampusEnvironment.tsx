@@ -1,5 +1,5 @@
 import { memo, useEffect, useLayoutEffect, useMemo, useRef } from "react";
-import { CanvasTexture, Color, Object3D, RepeatWrapping, SRGBColorSpace, type InstancedMesh } from "three";
+import { CanvasTexture, Color, DoubleSide, Object3D, RepeatWrapping, SRGBColorSpace, type InstancedMesh } from "three";
 import { BUILDINGS } from "@/lib/virtual-company/buildings";
 import {
   DROP_OFF,
@@ -288,8 +288,8 @@ function addParking(m: ModelBuilder) {
 const dummy = new Object3D();
 const tint = new Color();
 const LEAF_GREENS = ["#4f9a52", "#5aa85c", "#468c4a", "#63b066"];
-const BAMBOO_YELLOWS = ["#f4d455", "#e7c23d", "#f8dc65", "#dcb835", "#ecd049"];
-const BAMBOO_GREENS = ["#4ba847", "#5ab853", "#3e923b", "#6bc45e", "#52b04d"];
+const BAMBOO_YELLOWS = ["#ffffff", "#fff7d6", "#f5e8bc", "#fffbe6", "#f0e1b0"];
+const BAMBOO_GREENS = ["#ffffff", "#effae6", "#e2f4d8", "#f5fce8", "#e8f7df"];
 
 // Procedural yellow bamboo culm texture: golden-yellow skin with faint green
 // vertical streaks and crisp horizontal bamboo internode rings.
@@ -320,6 +320,85 @@ function makeBambooTexture() {
   return tex;
 }
 
+// Procedural bamboo leaf spray (daun bambu) on a transparent canvas: slender
+// arching twigs with narrow, pointed lanceolate bamboo leaves fanning outward.
+function makeBambooLeafTexture() {
+  const canvas = document.createElement("canvas");
+  canvas.width = 256;
+  canvas.height = 256;
+  const c = canvas.getContext("2d")!;
+  c.clearRect(0, 0, 256, 256);
+
+  // Thin arching bamboo twigs.
+  const twigs: [number, number, number, number, number, number][] = [
+    [128, 232, 112, 148, 72, 62],
+    [128, 232, 134, 132, 136, 36],
+    [128, 232, 152, 148, 192, 66],
+    [122, 174, 84, 146, 36, 122],
+    [136, 170, 178, 142, 222, 116],
+  ];
+  c.strokeStyle = "#4d7c2f";
+  c.lineWidth = 3;
+  c.lineCap = "round";
+  for (const [x0, y0, cx, cy, x1, y1] of twigs) {
+    c.beginPath();
+    c.moveTo(x0, y0);
+    c.quadraticCurveTo(cx, cy, x1, y1);
+    c.stroke();
+  }
+
+  // Draws one narrow pointed lanceolate bamboo leaf.
+  const leaf = (x: number, y: number, angle: number, len: number, width: number, shade: string) => {
+    c.save();
+    c.translate(x, y);
+    c.rotate(angle);
+    c.fillStyle = shade;
+    c.beginPath();
+    c.moveTo(0, 0);
+    c.quadraticCurveTo(len * 0.36, -width, len, 0);
+    c.quadraticCurveTo(len * 0.36, width, 0, 0);
+    c.closePath();
+    c.fill();
+    // Faint pale central midrib vein.
+    c.strokeStyle = "rgba(218, 245, 185, 0.45)";
+    c.lineWidth = 1;
+    c.beginPath();
+    c.moveTo(4, 0);
+    c.lineTo(len * 0.82, 0);
+    c.stroke();
+    c.restore();
+  };
+
+  // Clusters of radiating pointed bamboo leaves along every twig.
+  const sprays: [number, number, number, number][] = [
+    [72, 62, -2.35, 1.0],
+    [96, 108, -2.15, 0.92],
+    [136, 36, -1.55, 1.05],
+    [132, 92, -1.6, 0.95],
+    [192, 66, -0.78, 1.0],
+    [164, 112, -0.95, 0.92],
+    [36, 122, -2.75, 0.95],
+    [78, 144, -2.55, 0.88],
+    [222, 116, -0.35, 0.95],
+    [180, 142, -0.55, 0.88],
+    [128, 152, -1.55, 0.9],
+  ];
+  const shades = ["#3f943a", "#52ad4a", "#62bf57", "#347d31", "#49a143"];
+  const fanOffsets = [-0.82, -0.45, -0.14, 0.16, 0.48, 0.84];
+  sprays.forEach(([x, y, baseAngle, scale], si) => {
+    fanOffsets.forEach((offset, li) => {
+      const len = (50 + ((si * 13 + li * 17) % 26)) * scale;
+      const w = (5.2 + ((si + li) % 3) * 1.1) * scale;
+      leaf(x, y, baseAngle + offset, len, w, shades[(si + li) % shades.length]);
+    });
+  });
+
+  const tex = new CanvasTexture(canvas);
+  tex.colorSpace = SRGBColorSpace;
+  tex.anisotropy = 8;
+  return tex;
+}
+
 // Deterministic generator for the yellow bamboo hedge hugging the east
 // (company-side) face of the west enclave's concrete fence.
 function buildBambooInstances() {
@@ -329,7 +408,7 @@ function buildBambooInstances() {
     return state / 2 ** 32;
   };
   const culms: { x: number; z: number; h: number; r: number; leanX: number; leanZ: number; color: string }[] = [];
-  const fronds: { x: number; y: number; z: number; sx: number; sy: number; sz: number; ry: number; rz: number; color: string }[] = [];
+  const fronds: { x: number; y: number; z: number; sx: number; sy: number; rx: number; ry: number; rz: number; color: string }[] = [];
 
   const zStart = ENCLAVE.north + 0.9;
   const zEnd = ENCLAVE.south - 1.2;
@@ -349,20 +428,22 @@ function buildBambooInstances() {
       const leanZ = (rand() - 0.5) * 0.1;
       culms.push({ x, z, h, r, leanX, leanZ, color: BAMBOO_YELLOWS[Math.floor(rand() * BAMBOO_YELLOWS.length)] });
     }
-    for (let f = 0; f < 5; f++) {
-      const frac = 0.55 + (f / 4) * 0.48;
-      const y = Math.min(5.7, baseHeight * frac + (rand() - 0.3) * 0.45);
-      const x = ENCLAVE.east + 0.62 + rand() * 0.48;
-      const z = cz + (rand() - 0.5) * 1.1;
+    // Crossed/fanned drooping bamboo leaf spray cards along the upper culms.
+    for (let f = 0; f < 10; f++) {
+      const frac = 0.46 + (f / 9) * 0.56;
+      const y = Math.min(5.6, baseHeight * frac + (rand() - 0.35) * 0.4);
+      const x = ENCLAVE.east + 0.52 + rand() * 0.58;
+      const z = cz + (rand() - 0.5) * 1.2;
+      const size = 1.25 + rand() * 0.75;
       fronds.push({
         x,
         y,
         z,
-        sx: 0.55 + rand() * 0.35,
-        sy: 0.32 + rand() * 0.22,
-        sz: 0.8 + rand() * 0.45,
-        ry: rand() * Math.PI,
-        rz: -0.15 - rand() * 0.25,
+        sx: size,
+        sy: size * (0.85 + rand() * 0.25),
+        rx: (rand() - 0.5) * 0.55,
+        ry: (f * 0.95 + rand() * 0.6) % Math.PI,
+        rz: (rand() - 0.5) * 0.35,
         color: BAMBOO_GREENS[Math.floor(rand() * BAMBOO_GREENS.length)],
       });
     }
@@ -378,8 +459,15 @@ function YellowBamboo() {
   const culmRef = useRef<InstancedMesh>(null);
   const frondRef = useRef<InstancedMesh>(null);
   const culmTexture = useMemo(() => makeBambooTexture(), []);
+  const leafTexture = useMemo(() => makeBambooLeafTexture(), []);
 
-  useEffect(() => () => culmTexture.dispose(), [culmTexture]);
+  useEffect(
+    () => () => {
+      culmTexture.dispose();
+      leafTexture.dispose();
+    },
+    [culmTexture, leafTexture],
+  );
 
   useLayoutEffect(() => {
     const culmMesh = culmRef.current;
@@ -396,8 +484,8 @@ function YellowBamboo() {
     });
     BAMBOO.fronds.forEach((f, index) => {
       dummy.position.set(f.x, f.y, f.z);
-      dummy.rotation.set(0, f.ry, f.rz);
-      dummy.scale.set(f.sx, f.sy, f.sz);
+      dummy.rotation.set(f.rx, f.ry, f.rz);
+      dummy.scale.set(f.sx, f.sy, 1);
       dummy.updateMatrix();
       frondMesh.setMatrixAt(index, dummy.matrix);
       frondMesh.setColorAt(index, tint.set(f.color));
@@ -417,8 +505,8 @@ function YellowBamboo() {
         <meshStandardMaterial map={culmTexture} roughness={0.55} metalness={0.05} />
       </instancedMesh>
       <instancedMesh ref={frondRef} args={[undefined, undefined, BAMBOO.fronds.length]} castShadow receiveShadow>
-        <icosahedronGeometry args={[1, 1]} />
-        <meshStandardMaterial roughness={0.95} flatShading />
+        <planeGeometry args={[1, 1]} />
+        <meshStandardMaterial map={leafTexture} alphaTest={0.4} side={DoubleSide} roughness={0.85} />
       </instancedMesh>
     </>
   );
@@ -518,7 +606,10 @@ function addFrontRowMarkings(m: ModelBuilder) {
       m.box(i % 2 === 0 ? "yellow" : "curbBlack", [cx, 0.12, kerbZ], [step, 0.24, 0.42]);
     }
   };
-  kerbRun(xMin, crossWest);
+  // Leave an opening across the north-south asphalt road beside the yellow
+  // bamboo hedge so vehicles can turn cleanly onto the front yard road.
+  kerbRun(xMin, ENCLAVE.east + 0.92);
+  kerbRun(GATE.maxX + 0.08, crossWest);
   kerbRun(crossEast, xMax);
 
   // White zebra crossing bars right between the two kerb runs.

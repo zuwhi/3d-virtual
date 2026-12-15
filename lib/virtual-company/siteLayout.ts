@@ -243,10 +243,11 @@ export const ROADS: Rect[] = [
   siteRect(SIDE_GATE.minX, SIDE_GATE.maxX, 209.5 * k, (FRONT_Z + 3) * k),
   // Parking compound across the road.
   ...PARKING_ROADS,
-  // Gate road, from the public road up between the gate canopy and the
-  // office; the road across the front of the office; and the road down its
-  // east side.
-  rect(163, 168, 177, FRONT_Z + 3),
+  // Gate road, running straight from the front yard road down alongside the
+  // yellow bamboo planter and office to the vehicle gate and public road; the
+  // road across the front of the office; and the road down its east side.
+  siteRect(ENCLAVE.east + 0.98, GATE.maxX, 118.5 * k, FRONT_Z * k),
+  siteRect(GATE.minX, GATE.maxX, FRONT_Z * k, (FRONT_Z + 3) * k),
   rect(168, 222, 201.5, 205),
   rect(217.8, 222, 168, 201.5),
 ];
