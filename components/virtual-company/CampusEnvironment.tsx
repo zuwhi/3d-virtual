@@ -1,7 +1,10 @@
-import { memo, useLayoutEffect, useMemo, useRef } from "react";
-import { Color, Object3D, type InstancedMesh } from "three";
+import { memo, useEffect, useLayoutEffect, useMemo, useRef } from "react";
+import { CanvasTexture, Color, Object3D, RepeatWrapping, SRGBColorSpace, type InstancedMesh } from "three";
+import { BUILDINGS } from "@/lib/virtual-company/buildings";
 import {
   DROP_OFF,
+  EAST_ENCLAVE,
+  ENCLAVE,
   FIELDS,
   GATE,
   LAWNS,
@@ -65,6 +68,23 @@ function addGround(m: ModelBuilder) {
 
   // Concrete yard over the whole fenced site.
   m.floor("yard", SITE_OUTLINE, 0);
+
+  // Ground pads for the excluded non-company enclaves (west tree belt + gate
+  // canopy, and east tree belt), opening directly out to the public road.
+  for (const enclave of [ENCLAVE, EAST_ENCLAVE]) {
+    m.top("concrete", enclave.west, enclave.east, enclave.north, PUBLIC_ROAD.z - PUBLIC_ROAD.depth / 2, -0.02);
+  }
+
+  // Slim planter strip hugging the east (company-side) face of the west
+  // enclave's concrete wall for the yellow bamboo hedge.
+  const bx0 = ENCLAVE.east + 0.22;
+  const bx1 = ENCLAVE.east + 0.92;
+  const bz0 = ENCLAVE.north + 0.35;
+  const bz1 = ENCLAVE.south - 0.65;
+  m.top("grass", bx0, bx1, bz0, bz1, 0.14);
+  m.box("concrete", [bx1, 0.09, (bz0 + bz1) / 2], [0.12, 0.18, bz1 - bz0]);
+  m.box("concrete", [(bx0 + bx1) / 2, 0.09, bz0], [bx1 - bx0 + 0.12, 0.18, 0.12]);
+  m.box("concrete", [(bx0 + bx1) / 2, 0.09, bz1], [bx1 - bx0 + 0.12, 0.18, 0.12]);
 
   for (const lawn of LAWNS) {
     const { x0, x1, z0, z1 } = bounds(lawn);
@@ -169,17 +189,22 @@ function addFence(m: ModelBuilder) {
     }
   };
 
-  // Every side of the outline; the south side (from the south-east corner
-  // to the south-west one) has the vehicle gate and the side gate.
+  // Every side of the outline; the south front is split around the vehicle
+  // gate, the non-company enclave cutout, and the side gate.
   const onFront = (x: number): Point => [x, southFenceZ(x)];
+  const onFrontLine = (p: Point) => Math.abs(p[1] - southFenceZ(p[0])) < 0.01;
   for (let i = 0; i < SITE_OUTLINE.length; i++) {
     const from = SITE_OUTLINE[i];
     const to = SITE_OUTLINE[(i + 1) % SITE_OUTLINE.length];
-    const isFront = from[0] > GATE.maxX && to[0] < SIDE_GATE_ENDS.west && Math.abs(from[1] - southFenceZ(from[0])) < 0.01 && Math.abs(to[1] - southFenceZ(to[0])) < 0.01;
-    if (isFront) {
-      run(from, onFront(GATE.maxX));
-      run(onFront(GATE.minX), onFront(SIDE_GATE_ENDS.east));
-      run(onFront(SIDE_GATE_ENDS.west), to);
+    if (onFrontLine(from) && onFrontLine(to)) {
+      if (from[0] > GATE.maxX && to[0] <= GATE.minX + 0.01) {
+        run(from, onFront(GATE.maxX));
+      } else if (from[0] > SIDE_GATE_ENDS.east && to[0] < SIDE_GATE_ENDS.west) {
+        run(from, onFront(SIDE_GATE_ENDS.east));
+        run(onFront(SIDE_GATE_ENDS.west), to);
+      } else {
+        run(from, to);
+      }
     } else {
       run(from, to);
     }
@@ -263,6 +288,141 @@ function addParking(m: ModelBuilder) {
 const dummy = new Object3D();
 const tint = new Color();
 const LEAF_GREENS = ["#4f9a52", "#5aa85c", "#468c4a", "#63b066"];
+const BAMBOO_YELLOWS = ["#f4d455", "#e7c23d", "#f8dc65", "#dcb835", "#ecd049"];
+const BAMBOO_GREENS = ["#4ba847", "#5ab853", "#3e923b", "#6bc45e", "#52b04d"];
+
+// Procedural yellow bamboo culm texture: golden-yellow skin with faint green
+// vertical streaks and crisp horizontal bamboo internode rings.
+function makeBambooTexture() {
+  const canvas = document.createElement("canvas");
+  canvas.width = 64;
+  canvas.height = 128;
+  const c = canvas.getContext("2d")!;
+  c.fillStyle = "#f4d34e";
+  c.fillRect(0, 0, 64, 128);
+  // Characteristic subtle green vertical stripes of bambu kuning.
+  c.fillStyle = "rgba(74, 138, 52, 0.35)";
+  c.fillRect(10, 0, 4, 128);
+  c.fillRect(36, 0, 3, 128);
+  c.fillRect(52, 0, 5, 128);
+  // Horizontal internode rings (ruas bambu).
+  for (const y of [30, 64, 98, 124]) {
+    c.fillStyle = "rgba(86, 74, 24, 0.65)";
+    c.fillRect(0, y, 64, 3);
+    c.fillStyle = "rgba(255, 246, 185, 0.55)";
+    c.fillRect(0, y + 3, 64, 2);
+  }
+  const tex = new CanvasTexture(canvas);
+  tex.wrapS = RepeatWrapping;
+  tex.wrapT = RepeatWrapping;
+  tex.repeat.set(1, 3);
+  tex.colorSpace = SRGBColorSpace;
+  return tex;
+}
+
+// Deterministic generator for the yellow bamboo hedge hugging the east
+// (company-side) face of the west enclave's concrete fence.
+function buildBambooInstances() {
+  let state = 4079;
+  const rand = () => {
+    state = (state * 1664525 + 1013904223) >>> 0;
+    return state / 2 ** 32;
+  };
+  const culms: { x: number; z: number; h: number; r: number; leanX: number; leanZ: number; color: string }[] = [];
+  const fronds: { x: number; y: number; z: number; sx: number; sy: number; sz: number; ry: number; rz: number; color: string }[] = [];
+
+  const zStart = ENCLAVE.north + 0.9;
+  const zEnd = ENCLAVE.south - 1.2;
+  const step = 1.35;
+  const clumps = Math.max(1, Math.round((zEnd - zStart) / step));
+
+  for (let i = 0; i <= clumps; i++) {
+    const cz = zStart + ((zEnd - zStart) * i) / clumps;
+    const baseHeight = 3.9 + rand() * 1.35;
+    for (let s = 0; s < 6; s++) {
+      const x = ENCLAVE.east + 0.4 + rand() * 0.42;
+      const z = cz + (rand() - 0.5) * 0.95;
+      const h = baseHeight * (0.78 + rand() * 0.34);
+      const r = 0.8 + rand() * 0.4;
+      // Gently fan outward (+x, into the company side) so culms stay clear of the wall.
+      const leanX = -(0.015 + rand() * 0.065);
+      const leanZ = (rand() - 0.5) * 0.1;
+      culms.push({ x, z, h, r, leanX, leanZ, color: BAMBOO_YELLOWS[Math.floor(rand() * BAMBOO_YELLOWS.length)] });
+    }
+    for (let f = 0; f < 5; f++) {
+      const frac = 0.55 + (f / 4) * 0.48;
+      const y = Math.min(5.7, baseHeight * frac + (rand() - 0.3) * 0.45);
+      const x = ENCLAVE.east + 0.62 + rand() * 0.48;
+      const z = cz + (rand() - 0.5) * 1.1;
+      fronds.push({
+        x,
+        y,
+        z,
+        sx: 0.55 + rand() * 0.35,
+        sy: 0.32 + rand() * 0.22,
+        sz: 0.8 + rand() * 0.45,
+        ry: rand() * Math.PI,
+        rz: -0.15 - rand() * 0.25,
+        color: BAMBOO_GREENS[Math.floor(rand() * BAMBOO_GREENS.length)],
+      });
+    }
+  }
+  return { culms, fronds };
+}
+
+const BAMBOO = buildBambooInstances();
+
+// Row of golden-yellow bamboo (bambu kuning) tightly hugging the east
+// (company-side) face of the west enclave concrete wall.
+function YellowBamboo() {
+  const culmRef = useRef<InstancedMesh>(null);
+  const frondRef = useRef<InstancedMesh>(null);
+  const culmTexture = useMemo(() => makeBambooTexture(), []);
+
+  useEffect(() => () => culmTexture.dispose(), [culmTexture]);
+
+  useLayoutEffect(() => {
+    const culmMesh = culmRef.current;
+    const frondMesh = frondRef.current;
+    if (!culmMesh || !frondMesh) return;
+
+    BAMBOO.culms.forEach((c, index) => {
+      dummy.position.set(c.x, 0.12 + c.h / 2, c.z);
+      dummy.rotation.set(c.leanZ, 0, c.leanX);
+      dummy.scale.set(c.r, c.h, c.r);
+      dummy.updateMatrix();
+      culmMesh.setMatrixAt(index, dummy.matrix);
+      culmMesh.setColorAt(index, tint.set(c.color));
+    });
+    BAMBOO.fronds.forEach((f, index) => {
+      dummy.position.set(f.x, f.y, f.z);
+      dummy.rotation.set(0, f.ry, f.rz);
+      dummy.scale.set(f.sx, f.sy, f.sz);
+      dummy.updateMatrix();
+      frondMesh.setMatrixAt(index, dummy.matrix);
+      frondMesh.setColorAt(index, tint.set(f.color));
+    });
+    culmMesh.instanceMatrix.needsUpdate = true;
+    frondMesh.instanceMatrix.needsUpdate = true;
+    if (culmMesh.instanceColor) culmMesh.instanceColor.needsUpdate = true;
+    if (frondMesh.instanceColor) frondMesh.instanceColor.needsUpdate = true;
+    culmMesh.computeBoundingSphere();
+    frondMesh.computeBoundingSphere();
+  }, []);
+
+  return (
+    <>
+      <instancedMesh ref={culmRef} args={[undefined, undefined, BAMBOO.culms.length]} castShadow receiveShadow>
+        <cylinderGeometry args={[0.042, 0.062, 1, 6]} />
+        <meshStandardMaterial map={culmTexture} roughness={0.55} metalness={0.05} />
+      </instancedMesh>
+      <instancedMesh ref={frondRef} args={[undefined, undefined, BAMBOO.fronds.length]} castShadow receiveShadow>
+        <icosahedronGeometry args={[1, 1]} />
+        <meshStandardMaterial roughness={0.95} flatShading />
+      </instancedMesh>
+    </>
+  );
+}
 
 // All the trees as two instanced meshes: trunks, and two leaf clumps each.
 function Trees() {
@@ -315,12 +475,65 @@ function Trees() {
   );
 }
 
+// Apron and road markings in front of Buildings C, B and A (matching the front
+// reference photo): white loading/parking stall lines along the building fronts,
+// a dashed yellow centre line down the road, and a yellow-and-black striped
+// kerb along the south edge broken by a white zebra crossing in front of B.
+function addFrontRowMarkings(m: ModelBuilder) {
+  const c = BUILDINGS.find((b) => b.id === "factory-c");
+  const b = BUILDINGS.find((b) => b.id === "factory-b");
+  const a = BUILDINGS.find((b) => b.id === "factory-a");
+  if (!c || !b || !a) return;
+
+  const frontRoad = ROADS[0];
+  const roadNorthZ = frontRoad.z - frontRoad.depth / 2;
+  const roadSouthZ = frontRoad.z + frontRoad.depth / 2;
+  const xMin = c.position[0] - c.size[0] / 2;
+  const xMax = a.position[0] + a.size[0] / 2;
+
+  // White parking / loading bay lines along the front apron of C, B and A.
+  const bayZ0 = roadNorthZ + 0.15;
+  const bayZ1 = bayZ0 + 4.1;
+  for (let x = xMin + 1.2; x <= xMax - 1; x += 4.2) {
+    m.top("roadPaint", x - 0.06, x + 0.06, bayZ0, bayZ1, 0.032);
+  }
+
+  // Yellow dashed centre line down the front yard road.
+  const midZ = (roadNorthZ + roadSouthZ) / 2;
+  for (let x = xMin; x < xMax - 1.5; x += 4.8) {
+    m.top("linePaint", x, Math.min(x + 2.7, xMax), midZ - 0.09, midZ + 0.09, 0.035);
+  }
+
+  // Yellow-and-black striped kerb along the south edge of the road, broken by
+  // a wide white zebra crossing centred in front of Building B.
+  const crossWest = b.position[0] - b.size[0] * 0.44;
+  const crossEast = b.position[0] + b.size[0] * 0.44;
+  const kerbZ = roadSouthZ - 0.12;
+  const kerbRun = (fromX: number, toX: number) => {
+    const length = toX - fromX;
+    const blocks = Math.max(1, Math.round(length / 1.2));
+    const step = length / blocks;
+    for (let i = 0; i < blocks; i++) {
+      const cx = fromX + (i + 0.5) * step;
+      m.box(i % 2 === 0 ? "yellow" : "curbBlack", [cx, 0.12, kerbZ], [step, 0.24, 0.42]);
+    }
+  };
+  kerbRun(xMin, crossWest);
+  kerbRun(crossEast, xMax);
+
+  // White zebra crossing bars right between the two kerb runs.
+  for (let x = crossWest + 0.45; x < crossEast - 0.55; x += 1.1) {
+    m.top("roadPaint", x, x + 0.55, kerbZ - 0.9, kerbZ + 0.9, 0.036);
+  }
+}
+
 // Ground, roads, fence and trees. Everything except the
 // trees is merged into a few meshes; nothing here changes after mount.
 function CampusEnvironment() {
   const parts = useMemo(() => {
     const m = new ModelBuilder();
     addGround(m);
+    addFrontRowMarkings(m);
     addFence(m);
     addMonument(m);
     addParking(m);
@@ -331,6 +544,7 @@ function CampusEnvironment() {
     <>
       <ModelParts parts={parts} casts={castsShadow} />
       <Trees />
+      <YellowBamboo />
       <GateSigns />
     </>
   );

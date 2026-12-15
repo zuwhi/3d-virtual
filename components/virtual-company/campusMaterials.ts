@@ -279,6 +279,110 @@ const groundShade: Painter = (context, size) => {
 // Width, in metres, of the shaded band around a building's base.
 export const GROUND_SHADE_WIDTH = 2.4;
 
+// Dimensions, in metres, of the two rectangular signboards mounted on Building
+// A's front gable wall (kept in sync between the texture repeat and geometry).
+export const SIGN_A_LEFT = { width: 2.8, height: 2.0 } as const;
+export const SIGN_A_CENTER = { width: 3.8, height: 2.0 } as const;
+
+// Non-repeating canvas texture scaled to fit a single face of width x height
+// metres (UVs from ModelBuilder are in metres).
+function boardTexture(width: number, height: number, draw: (context: CanvasRenderingContext2D, w: number, h: number) => void): Texture {
+  const canvas = document.createElement("canvas");
+  canvas.width = 512;
+  canvas.height = Math.round((512 * height) / width);
+  draw(canvas.getContext("2d")!, canvas.width, canvas.height);
+  const tex = new CanvasTexture(canvas);
+  tex.wrapS = ClampToEdgeWrapping;
+  tex.wrapT = ClampToEdgeWrapping;
+  tex.repeat.set(1 / width, 1 / height);
+  tex.colorSpace = SRGBColorSpace;
+  tex.anisotropy = 8;
+  return tex;
+}
+
+// Left white-and-blue safety/info signboard on Building A's front wall.
+function paintBoardALeft(context: CanvasRenderingContext2D, w: number, h: number) {
+  context.fillStyle = "#b8c2cf";
+  context.fillRect(0, 0, w, h);
+  context.fillStyle = "#f7f9fc";
+  context.fillRect(10, 10, w - 20, h - 20);
+  // Blue header stripe.
+  context.fillStyle = "#195cc9";
+  context.fillRect(24, 24, w - 48, h * 0.14);
+  context.fillStyle = "#ffffff";
+  context.font = "bold 24px Arial, Helvetica, sans-serif";
+  context.textAlign = "center";
+  context.textBaseline = "middle";
+  context.fillText("SAFETY FIRST", w / 2, 24 + h * 0.07);
+  // Stylized blue graphic / safety silhouette on the right half.
+  context.fillStyle = "#2b74d9";
+  context.fillRect(w * 0.52, h * 0.25, w * 0.36, h * 0.44);
+  context.fillStyle = "#e6f0fc";
+  context.beginPath();
+  context.arc(w * 0.7, h * 0.43, h * 0.12, 0, Math.PI * 2);
+  context.fill();
+  context.fillStyle = "#174ea6";
+  context.fillRect(w * 0.56, h * 0.56, w * 0.28, h * 0.08);
+  // Info text lines on the left half.
+  context.fillStyle = "#334155";
+  for (let i = 0; i < 5; i++) {
+    const lineW = w * (i % 2 === 0 ? 0.34 : 0.27);
+    context.fillRect(32, h * (0.28 + i * 0.085), lineW, 10);
+  }
+  // Bottom blue accent footer.
+  context.fillStyle = "#195cc9";
+  context.fillRect(24, h - 42, w - 48, 18);
+}
+
+// Center multi-panel visual board between the two doors on Building A.
+function paintBoardACenter(context: CanvasRenderingContext2D, w: number, h: number) {
+  context.fillStyle = "#bcc5d1";
+  context.fillRect(0, 0, w, h);
+  context.fillStyle = "#ffffff";
+  context.fillRect(8, 8, w - 16, h - 16);
+  const pad = 18;
+  const gap = 12;
+  const panelW = (w - pad * 2 - gap * 2) / 3;
+  const panelH = h - pad * 2;
+  // Left panel: warm red/orange safety graphic.
+  const x0 = pad;
+  context.fillStyle = "#d93b2b";
+  context.fillRect(x0, pad, panelW, panelH * 0.24);
+  context.fillStyle = "#f4ece6";
+  context.fillRect(x0, pad + panelH * 0.24, panelW, panelH * 0.76);
+  context.fillStyle = "#ea580c";
+  context.beginPath();
+  context.arc(x0 + panelW / 2, pad + panelH * 0.56, panelW * 0.28, 0, Math.PI * 2);
+  context.fill();
+  context.fillStyle = "#1e3a8a";
+  context.fillRect(x0 + 12, pad + panelH * 0.84, panelW - 24, 12);
+  // Middle panel: bright blue & white company visual.
+  const x1 = x0 + panelW + gap;
+  context.fillStyle = "#1b5ec9";
+  context.fillRect(x1, pad, panelW, panelH * 0.24);
+  context.fillStyle = "#eff6ff";
+  context.fillRect(x1, pad + panelH * 0.24, panelW, panelH * 0.76);
+  context.fillStyle = "#2563eb";
+  context.fillRect(x1 + 14, pad + panelH * 0.34, panelW - 28, panelH * 0.34);
+  context.fillStyle = "#f59e0b";
+  context.fillRect(x1 + 22, pad + panelH * 0.74, panelW - 44, 14);
+  // Right panel: yellow/red/blue K3 / 5S visual.
+  const x2 = x1 + panelW + gap;
+  context.fillStyle = "#eab308";
+  context.fillRect(x2, pad, panelW, panelH * 0.24);
+  context.fillStyle = "#f8fafc";
+  context.fillRect(x2, pad + panelH * 0.24, panelW, panelH * 0.76);
+  context.fillStyle = "#dc2626";
+  context.beginPath();
+  context.moveTo(x2 + panelW / 2, pad + panelH * 0.32);
+  context.lineTo(x2 + panelW * 0.8, pad + panelH * 0.76);
+  context.lineTo(x2 + panelW * 0.2, pad + panelH * 0.76);
+  context.closePath();
+  context.fill();
+  context.fillStyle = "#1e40af";
+  context.fillRect(x2 + 12, pad + panelH * 0.84, panelW - 24, 12);
+}
+
 function createMaterials(): Record<string, Material> {
   const sheet = paint(128, 11, corrugated(4, 20));
   const sheetBump = paint(128, 11, corrugated(4, 110));
@@ -329,6 +433,10 @@ function createMaterials(): Record<string, Material> {
     // Bright sky-blue sheet, as on every roof in the render and drone photo.
     roofBlue: sheetMetal("#3790d4"),
     roofLightBlue: sheetMetal("#58ade6"),
+    // Brighter sky blue for Buildings A, B and C, and lighter blue for their
+    // barrel-vaulted covered lanes, matching the front reference photo.
+    roofSkyBlue: sheetMetal("#41a4eb"),
+    roofVaultBlue: sheetMetal("#6bc3f6"),
     roofDark: new MeshStandardMaterial({
       color: "#39404d",
       map: texture(tileCanvas, 4, 0.45),
@@ -359,7 +467,24 @@ function createMaterials(): Record<string, Material> {
     }),
     // Walls
     cladBlue: cladding("#2f74c4"),
-    cladWhite: cladding("#e9edf1"),
+    cladWhite: cladding("#f0f3f7"),
+    // Royal blue lower dado, barge boards, awnings and Building B's wide gate
+    // (kept out of the distance-culled DETAIL layer in CampusBuilding).
+    royalBlue: painted("#1658c7", 0.48, 0.22),
+    gatePanelBlue: cladding("#1555c2"),
+    recessDark: painted("#0c1421", 0.96, 0),
+    recessWall: painted("#1f2e45", 0.88, 0.05),
+    posterA1: new MeshStandardMaterial({
+      map: boardTexture(SIGN_A_LEFT.width, SIGN_A_LEFT.height, paintBoardALeft),
+      roughness: 0.55,
+      metalness: 0.05,
+    }),
+    posterA2: new MeshStandardMaterial({
+      map: boardTexture(SIGN_A_CENTER.width, SIGN_A_CENTER.height, paintBoardACenter),
+      roughness: 0.55,
+      metalness: 0.05,
+    }),
+    curbBlack: painted("#1b1f26", 0.88, 0),
     render: new MeshStandardMaterial({ color: "#f1f2f3", map: texture(concreteCanvas, 5, 5), roughness: 0.9 }),
     renderGrey: new MeshStandardMaterial({ color: "#c9cdd3", map: texture(concreteCanvas, 5, 5), roughness: 0.9 }),
     concrete: new MeshStandardMaterial({ color: "#bcc1c8", map: texture(concreteCanvas, 4, 4), roughness: 0.95 }),

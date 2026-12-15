@@ -27,6 +27,8 @@ export const spread = (x: number, z: number): [number, number] => [x * LAYOUT_SP
 // when its ridge runs north-south, north and south when it runs east-west.
 export type SolarLayout = "both" | "east" | "west" | "north" | "south" | "grid";
 
+export type HallFacade = "portals" | "wideGate" | "portalsWithSigns";
+
 export type BuildingStyle =
   // Steel portal-frame hall: corrugated cladding on a concrete plinth and one
   // pitched roof per bay. `ridge` is the axis the ridges run along, in the
@@ -37,7 +39,7 @@ export type BuildingStyle =
       bays: number;
       ridge: "x" | "z";
       cladding: "blue" | "white";
-      roof: "blue" | "lightBlue";
+      roof: "blue" | "lightBlue" | "skyBlue";
       solar?: SolarLayout;
       // Staff building rather than a production hall: glazing and glass
       // doors instead of roller shutters.
@@ -47,6 +49,9 @@ export type BuildingStyle =
       // Open-sided, like a canteen: a low wall round the edge and posts up
       // to the roof. Walked into freely rather than entered.
       open?: boolean;
+      // Photo-matched front-row hall facade (white cladding over a royal-blue
+      // dado, clean roof slopes, full-length ridge monitor, and custom entries).
+      facade?: HallFacade;
     }
   // Multi-storey block with ribbon windows; hipped or flat roof. A flat roof
   // can carry a pale roof-light panel; a hipped one can stop short of a
@@ -145,25 +150,39 @@ const MAIN_ROW = {
 export const MAIN_ROW_DEPTH = 100;
 const F_NORTH = 8;
 const MAIN_EAVES = 9;
+// Eave height of Buildings C, B and A from the front reference photo: wider,
+// lower-slung gable profile than the taller west halls (D–F).
+const ABC_EAVES = 7.2;
 
-const mainHall = (letter: keyof typeof MAIN_ROW, cladding: "blue" | "white"): BuildingData => {
+const mainHall = (
+  letter: keyof typeof MAIN_ROW,
+  cladding: "blue" | "white",
+  options?: { height?: number; roof?: "blue" | "lightBlue" | "skyBlue"; facade?: HallFacade },
+): BuildingData => {
   const [west, east] = MAIN_ROW[letter];
   return {
     id: `factory-${letter.toLowerCase()}`,
     name: `Factory ${letter}`,
     ...span(west, east, letter === "F" ? F_NORTH : 0, MAIN_ROW_DEPTH),
-    height: MAIN_EAVES,
-    style: { kind: "hall", bays: 1, ridge: "z", cladding, roof: "blue" },
+    height: options?.height ?? MAIN_EAVES,
+    style: {
+      kind: "hall",
+      bays: 1,
+      ridge: "z",
+      cladding,
+      roof: options?.roof ?? "blue",
+      facade: options?.facade,
+    },
     anchor: "south",
   };
 };
 
 // The barrel vault over the lane between two neighbouring main halls.
-const mainVault = (west: keyof typeof MAIN_ROW, east: keyof typeof MAIN_ROW): BuildingData => ({
+const mainVault = (west: keyof typeof MAIN_ROW, east: keyof typeof MAIN_ROW, eaves = MAIN_EAVES): BuildingData => ({
   id: `vault-${west.toLowerCase()}${east.toLowerCase()}`,
   name: `Covered lane ${west}–${east}`,
   ...span(MAIN_ROW[west][1], MAIN_ROW[east][0], west === "F" ? F_NORTH : 0, MAIN_ROW_DEPTH),
-  height: MAIN_EAVES - 0.4,
+  height: eaves - 0.35,
   style: { kind: "vault" },
   anchor: "south",
   joins: [`factory-${west.toLowerCase()}`, `factory-${east.toLowerCase()}`],
@@ -182,14 +201,14 @@ const MEASURED: BuildingData[] = [
   mainHall("F", "blue"),
   mainHall("E", "blue"),
   mainHall("D", "blue"),
-  mainHall("C", "blue"),
-  mainHall("B", "blue"),
-  mainHall("A", "white"),
+  mainHall("C", "white", { height: ABC_EAVES, roof: "skyBlue", facade: "portals" }),
+  mainHall("B", "white", { height: ABC_EAVES, roof: "skyBlue", facade: "wideGate" }),
+  mainHall("A", "white", { height: ABC_EAVES, roof: "skyBlue", facade: "portalsWithSigns" }),
   mainVault("F", "E"),
   mainVault("E", "D"),
-  mainVault("D", "C"),
-  mainVault("C", "B"),
-  mainVault("B", "A"),
+  mainVault("D", "C", ABC_EAVES),
+  mainVault("C", "B", ABC_EAVES),
+  mainVault("B", "A", ABC_EAVES),
 
   // --- West wing: J, a covered lane, then the two-bay Q -------------------
   {
@@ -549,7 +568,7 @@ export function totalHeight(building: BuildingData): number {
   const { style, size, height } = building;
   if (style.kind === "hall") {
     const across = style.ridge === "z" ? size[0] : size[1];
-    return height + gableRise(across / style.bays) + 1.6;
+    return height + gableRise(across / style.bays) + (style.facade ? 2.4 : 1.6);
   }
   if (style.kind === "office") return height + (style.skylight ? 4.4 : style.roof === "hip" ? 3.6 : 0.8);
   if (style.kind === "courtyard") return height + 1;

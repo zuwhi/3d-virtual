@@ -1,5 +1,12 @@
-import { gableRise, parkingRise, type BuildingData, type RoofColor, type SolarLayout } from "@/lib/virtual-company/buildings";
-import { GROUND_SHADE_WIDTH } from "./campusMaterials";
+import {
+  gableRise,
+  parkingRise,
+  type BuildingData,
+  type HallFacade,
+  type RoofColor,
+  type SolarLayout,
+} from "@/lib/virtual-company/buildings";
+import { GROUND_SHADE_WIDTH, SIGN_A_CENTER, SIGN_A_LEFT } from "./campusMaterials";
 import { ModelBuilder, type ModelPart, type Vec3 } from "./meshBuilder";
 
 // Exterior models for each kind of building. Each function adds faces
@@ -161,6 +168,368 @@ function addSolar(
       );
     }
   }
+}
+
+// Deep royal-blue boxed awning canopy with a sloped sky-blue sheet top,
+// vertical royal-blue fascia, closed side cheeks and a dark underside soffit.
+function photoCanopy(
+  m: ModelBuilder,
+  roof: string,
+  x: number,
+  width: number,
+  wallTopY: number,
+  frontY: number,
+  fasciaBottomY: number,
+  wallZ: number,
+  facing: 1 | -1,
+  reach = 2.3,
+) {
+  const x0 = x - width / 2;
+  const x1 = x + width / 2;
+  const outerZ = wallZ + facing * reach;
+  const southZ = Math.max(wallZ, outerZ);
+  const northZ = Math.min(wallZ, outerZ);
+  const southTopY = facing === 1 ? frontY : wallTopY;
+  const northTopY = facing === 1 ? wallTopY : frontY;
+
+  // Sloped corrugated roof sheet on top.
+  const sheet: Vec3[] =
+    facing === 1
+      ? [[x0, frontY, outerZ], [x1, frontY, outerZ], [x1, wallTopY, wallZ], [x0, wallTopY, wallZ]]
+      : [[x1, frontY, outerZ], [x0, frontY, outerZ], [x0, wallTopY, wallZ], [x1, wallTopY, wallZ]];
+  m.polygon(roof, sheet);
+
+  // Thick royal-blue front fascia lip.
+  const fasciaHeight = Math.max(0.18, frontY - fasciaBottomY);
+  m.box("royalBlue", [x, fasciaBottomY + fasciaHeight / 2, outerZ - facing * 0.05], [width + 0.04, fasciaHeight, 0.12], true);
+
+  // Closed royal-blue side cheeks (east and west).
+  m.polygon("royalBlue", [
+    [x1, fasciaBottomY, southZ],
+    [x1, fasciaBottomY, northZ],
+    [x1, northTopY, northZ],
+    [x1, southTopY, southZ],
+  ]);
+  m.polygon("royalBlue", [
+    [x0, fasciaBottomY, northZ],
+    [x0, fasciaBottomY, southZ],
+    [x0, southTopY, southZ],
+    [x0, northTopY, northZ],
+  ]);
+
+  // Dark shaded soffit closing the underside.
+  m.bottom("recessDark", x0, x1, northZ, southZ, fasciaBottomY + 0.02);
+}
+
+// Recessed dark doorway portal cut cleanly through a gable wall: white jambs,
+// shaded interior walls, concrete threshold and deep dark vestibule back.
+function recessedPortal(
+  m: ModelBuilder,
+  cx: number,
+  doorW: number,
+  doorH: number,
+  wallZ: number,
+  facing: 1 | -1,
+) {
+  const d0 = cx - doorW / 2;
+  const d1 = cx + doorW / 2;
+  const recessD = 2.4;
+  const backZ = wallZ - facing * recessD;
+  const zMin = Math.min(wallZ, backZ);
+  const zMax = Math.max(wallZ, backZ);
+
+  // Interior back wall, side reveals, ceiling and floor threshold.
+  const face = facing === 1 ? "south" : "north";
+  m[face]("recessDark", d0, d1, 0.04, doorH, backZ);
+  m.east("recessWall", zMin, zMax, 0.04, doorH, d0);
+  m.west("recessWall", zMin, zMax, 0.04, doorH, d1);
+  m.bottom("recessDark", d0, d1, zMin, zMax, doorH);
+  const floorZ0 = facing === 1 ? backZ : wallZ - 0.6;
+  const floorZ1 = facing === 1 ? wallZ + 0.6 : backZ;
+  m.top("concrete", d0, d1, floorZ0, floorZ1, 0.04);
+
+  // Crisp white vertical jamb trims and header framing the opening.
+  const frameZ = wallZ + facing * 0.06;
+  m.box("white", [d0 - 0.1, doorH / 2, frameZ], [0.2, doorH, 0.14]);
+  m.box("white", [d1 + 0.1, doorH / 2, frameZ], [0.2, doorH, 0.14]);
+  m.box("white", [cx, doorH + 0.09, frameZ], [doorW + 0.4, 0.18, 0.14]);
+}
+
+// Recessed dark doorway portal cut cleanly through a long side wall (east +x
+// or west -x): white jambs, shaded interior reveals, concrete threshold and
+// deep dark vestibule back.
+function recessedSidePortal(
+  m: ModelBuilder,
+  cz: number,
+  doorW: number,
+  doorH: number,
+  wallX: number,
+  side: 1 | -1,
+) {
+  const d0 = cz - doorW / 2;
+  const d1 = cz + doorW / 2;
+  const recessD = 2.6;
+  const backX = wallX - side * recessD;
+  const xMin = Math.min(wallX, backX);
+  const xMax = Math.max(wallX, backX);
+
+  const face = side === 1 ? "east" : "west";
+  m[face]("recessDark", d0, d1, 0.04, doorH, backX);
+  m.south("recessWall", xMin, xMax, 0.04, doorH, d0);
+  m.north("recessWall", xMin, xMax, 0.04, doorH, d1);
+  m.bottom("recessDark", xMin, xMax, d0, d1, doorH);
+  const floorX0 = side === 1 ? backX : wallX - 0.6;
+  const floorX1 = side === 1 ? wallX + 0.6 : backX;
+  m.top("concrete", floorX0, floorX1, d0, d1, 0.04);
+
+  const frameX = wallX + side * 0.06;
+  m.box("white", [frameX, doorH / 2, d0 - 0.11], [0.14, doorH, 0.22]);
+  m.box("white", [frameX, doorH / 2, d1 + 0.11], [0.14, doorH, 0.22]);
+  m.box("white", [frameX, doorH + 0.1, cz], [0.14, 0.2, doorW + 0.44]);
+}
+
+// Photo-matched front-row factory hall (Buildings C, B and A): clean white
+// corrugated cladding over a vibrant royal-blue dado, bright sky-blue roof,
+// prominent full-length ridge monitor, royal-blue barge boards and corner
+// trims, and either dual recessed portals (C, A) or a wide central royal-blue
+// sliding gate (B).
+function addPhotoHall(
+  m: ModelBuilder,
+  width: number,
+  depth: number,
+  height: number,
+  roof: string,
+  facade: HallFacade,
+) {
+  const halfW = width / 2;
+  const halfD = depth / 2;
+  const rise = gableRise(width);
+  const slope = rise / halfW;
+  const ridge = height + rise;
+  const dadoH = 1.65;
+  const eaveOverhang = 0.55;
+  const gableOverhang = 1.1;
+  const roofSouth = halfD + gableOverhang;
+  const roofNorth = -halfD - gableOverhang;
+
+  // Long side walls: royal-blue lower dado, white corrugated cladding and
+  // 2 wide open recessed doorways along each side.
+  const sideDoorW = 11.0;
+  const sideDoorH = 4.8;
+  const sideDoorZs = [-depth * 0.2, depth * 0.2] as const;
+  const [sz0, sz1] = [sideDoorZs[0] - sideDoorW / 2, sideDoorZs[0] + sideDoorW / 2];
+  const [sz2, sz3] = [sideDoorZs[1] - sideDoorW / 2, sideDoorZs[1] + sideDoorW / 2];
+
+  for (const side of [1, -1] as const) {
+    const x = side * halfW;
+    const face = side === 1 ? "east" : "west";
+    const out = (d: number) => x + side * d;
+
+    const sideWallSegment = (z0: number, z1: number) => {
+      if (z1 - z0 <= 0.02) return;
+      m[face]("royalBlue", z0, z1, 0, dadoH, out(0.04));
+      m.top("royalBlue", side === 1 ? x : x - 0.04, side === 1 ? x + 0.04 : x, z0, z1, dadoH);
+      m[face]("cladWhite", z0, z1, dadoH, height, x);
+    };
+
+    sideWallSegment(-halfD, sz0);
+    sideWallSegment(sz1, sz2);
+    sideWallSegment(sz3, halfD);
+    m[face]("cladWhite", sz0, sz1, sideDoorH, height, x);
+    m[face]("cladWhite", sz2, sz3, sideDoorH, height, x);
+
+    for (const cz of sideDoorZs) {
+      recessedSidePortal(m, cz, sideDoorW, sideDoorH, x, side);
+    }
+
+    // Royal-blue eave gutter and portal frame columns along the side lane,
+    // kept clear of the two large side doorways.
+    m.box(
+      "royalBlue",
+      [out(eaveOverhang - 0.1), height - slope * eaveOverhang - 0.15, 0],
+      [0.32, 0.24, depth + gableOverhang * 2],
+      true,
+    );
+    const frames = Math.max(4, Math.round(depth / 7.5));
+    for (let i = 0; i <= frames; i++) {
+      const z = -halfD + 0.5 + ((depth - 1) * i) / frames;
+      if (sideDoorZs.some((cz) => Math.abs(z - cz) < sideDoorW / 2 + 0.45)) continue;
+      m.box("royalBlue", [out(0.1), dadoH / 2, z], [0.18, dadoH, 0.18]);
+      m.box("white", [out(0.08), (height + dadoH) / 2, z], [0.16, height - dadoH, 0.16]);
+    }
+  }
+
+  // Main pitched roof slopes (clean continuous sky-blue metal sheet).
+  const westX = -halfW - eaveOverhang;
+  const eastX = halfW + eaveOverhang;
+  const eaveY = height - slope * eaveOverhang;
+  m.polygon(roof, [[eastX, eaveY, roofSouth], [eastX, eaveY, roofNorth], [0, ridge, roofNorth], [0, ridge, roofSouth]]);
+  m.polygon(roof, [[westX, eaveY, roofNorth], [westX, eaveY, roofSouth], [0, ridge, roofSouth], [0, ridge, roofNorth]]);
+
+  // Bold royal-blue barge boards along both gable roof edges.
+  const board = 0.48;
+  m.polygon("royalBlue", [[westX, eaveY - board, roofSouth], [0, ridge - board, roofSouth], [0, ridge, roofSouth], [westX, eaveY, roofSouth]]);
+  m.polygon("royalBlue", [[0, ridge - board, roofSouth], [eastX, eaveY - board, roofSouth], [eastX, eaveY, roofSouth], [0, ridge, roofSouth]]);
+  m.polygon("royalBlue", [[0, ridge - board, roofNorth], [westX, eaveY - board, roofNorth], [westX, eaveY, roofNorth], [0, ridge, roofNorth]]);
+  m.polygon("royalBlue", [[eastX, eaveY - board, roofNorth], [0, ridge - board, roofNorth], [0, ridge, roofNorth], [eastX, eaveY, roofNorth]]);
+
+  // Prominent full-length ridge monitor (ventilator) with overhanging pitched
+  // roof and royal-blue front/back barge boards.
+  const ventHalf = Math.min(2.5, width * 0.078);
+  const ventSouth = halfD - 0.35;
+  const ventNorth = -halfD + 0.35;
+  const ventBase = ridge - slope * ventHalf;
+  const ventEave = ventBase + 1.4;
+  const ventOverhang = 0.85;
+  const ventRoofEaveY = ventEave - 0.24;
+  const ventRidge = ventEave + 0.92;
+  const ventRoofSouth = ventSouth + 0.55;
+  const ventRoofNorth = ventNorth - 0.55;
+  const vEastX = ventHalf + ventOverhang;
+  const vWestX = -ventHalf - ventOverhang;
+  const vBoard = 0.26;
+
+  m.east("louvre", ventNorth, ventSouth, ventBase, ventEave, ventHalf);
+  m.west("louvre", ventNorth, ventSouth, ventBase, ventEave, -ventHalf);
+  m.polygon(roof, [[vEastX, ventRoofEaveY, ventRoofSouth], [vEastX, ventRoofEaveY, ventRoofNorth], [0, ventRidge, ventRoofNorth], [0, ventRidge, ventRoofSouth]]);
+  m.polygon(roof, [[vWestX, ventRoofEaveY, ventRoofNorth], [vWestX, ventRoofEaveY, ventRoofSouth], [0, ventRidge, ventRoofSouth], [0, ventRidge, ventRoofNorth]]);
+  // Closed royal-blue monitor ends and barge boards.
+  m.polygon("royalBlue", [[-ventHalf, ventBase, ventSouth], [ventHalf, ventBase, ventSouth], [ventHalf, ventEave, ventSouth], [0, ventRidge, ventSouth], [-ventHalf, ventEave, ventSouth]]);
+  m.polygon("royalBlue", [[ventHalf, ventBase, ventNorth], [-ventHalf, ventBase, ventNorth], [-ventHalf, ventEave, ventNorth], [0, ventRidge, ventNorth], [ventHalf, ventEave, ventNorth]]);
+  m.polygon("royalBlue", [[vWestX, ventRoofEaveY - vBoard, ventRoofSouth], [0, ventRidge - vBoard, ventRoofSouth], [0, ventRidge, ventRoofSouth], [vWestX, ventRoofEaveY, ventRoofSouth]]);
+  m.polygon("royalBlue", [[0, ventRidge - vBoard, ventRoofSouth], [vEastX, ventRoofEaveY - vBoard, ventRoofSouth], [vEastX, ventRoofEaveY, ventRoofSouth], [0, ventRidge, ventRoofSouth]]);
+  m.polygon("royalBlue", [[0, ventRidge - vBoard, ventRoofNorth], [vWestX, ventRoofEaveY - vBoard, ventRoofNorth], [vWestX, ventRoofEaveY, ventRoofNorth], [0, ventRidge, ventRoofNorth]]);
+  m.polygon("royalBlue", [[vEastX, ventRoofEaveY - vBoard, ventRoofNorth], [0, ventRidge - vBoard, ventRoofNorth], [0, ventRidge, ventRoofNorth], [vEastX, ventRoofEaveY, ventRoofNorth]]);
+  m.box("royalBlue", [0, ventRidge + 0.04, 0], [0.28, 0.1, ventRoofSouth - ventRoofNorth]);
+
+  // Gable ends: front (+z) and back (-z).
+  const solidWallSegment = (x0: number, x1: number, wallZ: number, facing: 1 | -1) => {
+    if (x1 - x0 <= 0.02) return;
+    const face = facing === 1 ? "south" : "north";
+    const dadoZ = wallZ + facing * 0.04;
+    m[face]("royalBlue", x0, x1, 0, dadoH, dadoZ);
+    m.top("royalBlue", x0, x1, Math.min(wallZ, dadoZ), Math.max(wallZ, dadoZ), dadoH);
+    m[face]("cladWhite", x0, x1, dadoH, height, wallZ);
+  };
+
+  for (const facing of [1, -1] as const) {
+    const wallZ = facing * halfD;
+    const face = facing === 1 ? "south" : "north";
+
+    // Clean white upper gable triangle.
+    m.polygon(
+      "cladWhite",
+      facing === 1
+        ? [[-halfW, height, wallZ], [halfW, height, wallZ], [0, ridge, wallZ]]
+        : [[halfW, height, wallZ], [-halfW, height, wallZ], [0, ridge, wallZ]],
+    );
+
+    // Royal-blue vertical corner trims at both outer corners.
+    for (const cx of [-halfW + 0.12, halfW - 0.12]) {
+      m.box("royalBlue", [cx, height / 2, wallZ + facing * 0.06], [0.24, height, 0.14]);
+    }
+
+    // Back (north) gable end: 1 wide centered open doorway with a canopy.
+    if (facing === -1) {
+      const backDoorW = Math.min(12.5, width * 0.4);
+      const backDoorH = 4.8;
+      const b0 = -backDoorW / 2;
+      const b1 = backDoorW / 2;
+      solidWallSegment(-halfW, b0, wallZ, facing);
+      solidWallSegment(b1, halfW, wallZ, facing);
+      m.north("cladWhite", b0, b1, backDoorH, height, wallZ);
+      recessedPortal(m, 0, backDoorW, backDoorH, wallZ, facing);
+      photoCanopy(m, roof, 0, backDoorW + 2.8, 5.85, 5.2, 4.83, wallZ, facing, 2.3);
+      continue;
+    }
+
+    if (facade === "wideGate") {
+      // Building B: wide central royal-blue multi-panel sliding gate under a
+      // single extra-wide continuous awning canopy.
+      const gateW = width * 0.62;
+      const gateH = 3.85;
+      const g0 = -gateW / 2;
+      const g1 = gateW / 2;
+      solidWallSegment(-halfW, g0, wallZ, facing);
+      solidWallSegment(g1, halfW, wallZ, facing);
+      m[face]("cladWhite", g0, g1, gateH, height, wallZ);
+
+      // Wide royal-blue corrugated gate face with subtle vertical panel seams.
+      const gateZ = wallZ + facing * 0.07;
+      m[face]("gatePanelBlue", g0, g1, 0.04, gateH, gateZ);
+      // Thin white jamb edges separating the gate from the white wall.
+      m.box("white", [g0 - 0.08, gateH / 2, gateZ], [0.16, gateH, 0.14]);
+      m.box("white", [g1 + 0.08, gateH / 2, gateZ], [0.16, gateH, 0.14]);
+      // Top track beam & bottom shadow lip.
+      m.box("royalBlue", [0, gateH + 0.06, gateZ + facing * 0.03], [gateW + 0.36, 0.16, 0.16]);
+      m.box("recessDark", [0, 0.03, gateZ + facing * 0.01], [gateW, 0.06, 0.04]);
+      // Vertical panel seam lines across the wide sliding gate.
+      const panels = 8;
+      for (let i = 1; i < panels; i++) {
+        const sx = g0 + (gateW * i) / panels;
+        m.box("recessDark", [sx, gateH / 2, gateZ + facing * 0.015], [0.045, gateH - 0.08, 0.03]);
+      }
+      // Subtle center lock/handle fittings on the middle meeting stile.
+      m.box("steel", [-0.22, 1.35, gateZ + facing * 0.04], [0.14, 0.36, 0.05]);
+      m.box("steel", [0.22, 1.35, gateZ + facing * 0.04], [0.14, 0.36, 0.05]);
+
+      photoCanopy(m, roof, 0, gateW + 3.2, 4.95, 4.25, 3.88, wallZ, facing, 2.4);
+    } else {
+      // Buildings C and A: two recessed dark entrance portals, each under a
+      // pitched royal-blue/sky-blue awning canopy.
+      const doorW = 3.6;
+      const doorH = 3.65;
+      const doorXs =
+        facade === "portalsWithSigns" ? [-width * 0.21, width * 0.23] : [-width * 0.2, width * 0.2];
+      const [leftCx, rightCx] = doorXs;
+      const [l0, l1] = [leftCx - doorW / 2, leftCx + doorW / 2];
+      const [r0, r1] = [rightCx - doorW / 2, rightCx + doorW / 2];
+
+      solidWallSegment(-halfW, l0, wallZ, facing);
+      solidWallSegment(l1, r0, wallZ, facing);
+      solidWallSegment(r1, halfW, wallZ, facing);
+      m[face]("cladWhite", l0, l1, doorH, height, wallZ);
+      m[face]("cladWhite", r0, r1, doorH, height, wallZ);
+
+      for (const cx of doorXs) {
+        recessedPortal(m, cx, doorW, doorH, wallZ, facing);
+        photoCanopy(m, roof, cx, 6.0, 4.7, 4.05, 3.68, wallZ, facing, 2.3);
+      }
+
+      // Building A front wall signboards: white/blue board left of Door 1 and
+      // colorful multi-panel visual board centered between Door 1 and Door 2.
+      if (facade === "portalsWithSigns" && facing === 1) {
+        const boardBottom = 2.15;
+        const leftBoardX = (-halfW + l0) / 2;
+        const centerBoardX = (l1 + r0) / 2;
+        const boardZ = wallZ + 0.07;
+
+        // Left board (white & blue safety signboard).
+        m.box("steel", [leftBoardX, boardBottom + SIGN_A_LEFT.height / 2, wallZ + 0.03], [SIGN_A_LEFT.width + 0.12, SIGN_A_LEFT.height + 0.12, 0.06]);
+        m.south(
+          "posterA1",
+          leftBoardX - SIGN_A_LEFT.width / 2,
+          leftBoardX + SIGN_A_LEFT.width / 2,
+          boardBottom,
+          boardBottom + SIGN_A_LEFT.height,
+          boardZ,
+        );
+
+        // Center board (multi-panel colorful company/safety board).
+        m.box("steel", [centerBoardX, boardBottom + SIGN_A_CENTER.height / 2, wallZ + 0.03], [SIGN_A_CENTER.width + 0.12, SIGN_A_CENTER.height + 0.12, 0.06]);
+        m.south(
+          "posterA2",
+          centerBoardX - SIGN_A_CENTER.width / 2,
+          centerBoardX + SIGN_A_CENTER.width / 2,
+          boardBottom,
+          boardBottom + SIGN_A_CENTER.height,
+          boardZ,
+        );
+      }
+    }
+  }
+
+  groundShade(m, halfW + 0.09, halfD + 0.09);
 }
 
 // Yellow walkway line painted on the ground round a building, as in the
@@ -619,20 +988,24 @@ function addSkylightRoof(m: ModelBuilder, cover: string, eaveW: number, eaveD: n
   }
 }
 
-// Barrel vault over the lane between two halls: a segmental arch of blue
-// sheet springing from the hall eaves, with white ribs, open underneath.
+// Barrel vault over the lane between two halls: a smooth segmental arch of
+// pale sky-blue sheet springing from the hall eaves, with subtle white ribs
+// and royal-blue curved arch fascias at both ends, open underneath.
 function addVault(m: ModelBuilder, width: number, depth: number, spring: number) {
-  const halfW = width / 2;
-  const halfD = depth / 2;
-  const rise = Math.min(width * 0.45, 3.2);
-  const segments = 10;
+  // Tuck slightly inward from the hall walls so the arch springs cleanly right
+  // at the neighbouring eave gutters without intersecting the main roof slopes.
+  const inset = Math.min(0.35, width * 0.08);
+  const halfW = width / 2 - inset;
+  const halfD = depth / 2 + 0.55;
+  const rise = Math.min(width * 0.26, 2.3);
+  const segments = 14;
   const arch = (radiusOffset: number) =>
     Array.from({ length: segments + 1 }, (_, i) => {
       const angle = (Math.PI * i) / segments;
       return [-(halfW + radiusOffset) * Math.cos(angle), spring + (rise + radiusOffset) * Math.sin(angle)] as const;
     });
   const shell = arch(0);
-  const ribs = arch(0.06);
+  const ribs = arch(0.045);
 
   const strip = (material: string, points: readonly (readonly [number, number])[], z0: number, z1: number) => {
     for (let i = 0; i < segments; i++) {
@@ -641,15 +1014,27 @@ function addVault(m: ModelBuilder, width: number, depth: number, spring: number)
       m.polygon(material, [[xb, yb, z1], [xb, yb, z0], [xa, ya, z0], [xa, ya, z1]]);
     }
   };
-  strip("roofLightBlue", shell, -halfD, halfD);
-  const count = Math.max(2, Math.round(depth / 2.4));
-  for (let i = 0; i <= count; i++) {
-    const z = -halfD + (depth * i) / count;
-    strip("white", ribs, Math.max(-halfD, z - 0.14), Math.min(halfD, z + 0.14));
+  strip("roofVaultBlue", shell, -halfD, halfD);
+
+  // Subtle transverse white ribs along the vault.
+  const count = Math.max(2, Math.round(depth / 3.2));
+  for (let i = 1; i < count; i++) {
+    const z = -halfD + ((halfD * 2) * i) / count;
+    strip("white", ribs, Math.max(-halfD, z - 0.06), Math.min(halfD, z + 0.06));
   }
+
+  // Royal-blue curved arch fascia closing the south and north front lips.
+  const fasciaDrop = 0.28;
+  for (let i = 0; i < segments; i++) {
+    const [xa, ya] = shell[i];
+    const [xb, yb] = shell[i + 1];
+    m.polygon("royalBlue", [[xa, ya - fasciaDrop, halfD], [xb, yb - fasciaDrop, halfD], [xb, yb, halfD], [xa, ya, halfD]]);
+    m.polygon("royalBlue", [[xb, yb - fasciaDrop, -halfD], [xa, ya - fasciaDrop, -halfD], [xa, ya, -halfD], [xb, yb, -halfD]]);
+  }
+
   // Gutters along the springing line on both sides.
-  for (const x of [-halfW + 0.15, halfW - 0.15]) {
-    m.box("trimBlue", [x, spring - 0.1, 0], [0.3, 0.22, depth], true);
+  for (const x of [-halfW + 0.12, halfW - 0.12]) {
+    m.box("royalBlue", [x, spring - 0.12, 0], [0.28, 0.22, halfD * 2], true);
   }
 }
 
@@ -799,7 +1184,7 @@ function addParkingShed(m: ModelBuilder, width: number, depth: number, height: n
 const PARKING_ROOFS = { blue: "parkingRoofBlue", rusty: "parkingRoofRusty", red: "parkingRoofRed" } as const;
 
 const CLADDING = { blue: "cladBlue", white: "cladWhite" } as const;
-const ROOFING = { blue: "roofBlue", lightBlue: "roofLightBlue" } as const;
+const ROOFING = { blue: "roofBlue", lightBlue: "roofLightBlue", skyBlue: "roofSkyBlue" } as const;
 const ROOF_COLORS: Record<RoofColor, string> = { dark: "roofDark", navy: "roofNavy", grey: "roofGrey", white: "white" };
 
 // Solar layout in the hall's own frame: a hall with its ridge along x is
@@ -829,18 +1214,22 @@ export function buildBuildingModel(building: BuildingData): ModelPart[] {
     const hallWidth = alongX ? depth : width;
     const hallDepth = (alongX ? width : depth) - office;
     m.setOrigin(0, 0, -office / 2);
-    addHall(m, {
-      width: hallWidth,
-      depth: hallDepth,
-      height,
-      bays: style.bays,
-      cladding: CLADDING[style.cladding],
-      roof: ROOFING[style.roof],
-      glazed: style.glazed ?? false,
-      plainSouth: office > 0,
-      solar: localSolar(style.solar, style.ridge),
-      open: style.open,
-    });
+    if (style.facade) {
+      addPhotoHall(m, hallWidth, hallDepth, height, ROOFING[style.roof], style.facade);
+    } else {
+      addHall(m, {
+        width: hallWidth,
+        depth: hallDepth,
+        height,
+        bays: style.bays,
+        cladding: CLADDING[style.cladding],
+        roof: ROOFING[style.roof],
+        glazed: style.glazed ?? false,
+        plainSouth: office > 0,
+        solar: localSolar(style.solar, style.ridge),
+        open: style.open,
+      });
+    }
     if (office > 0) {
       // Two-storey office built against the door end of the hall.
       m.setOrigin(0, 0, hallDepth / 2);

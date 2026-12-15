@@ -58,12 +58,44 @@ const SOUTH_EAST: Point = spread(255.5, FRONT_Z);
 export const southFenceZ = (x: number) =>
   SOUTH_WEST[1] + ((x - SOUTH_WEST[0]) / (SOUTH_EAST[0] - SOUTH_WEST[0])) * (SOUTH_EAST[1] - SOUTH_WEST[1]);
 
+// Openings in the south fence. The vehicle gate, a railing leaf in the same
+// style as the fence, closes the drive between the gate canopy and the main
+// office.
+const GATE_X = [163, 168] as const;
+export const GATE = { minX: GATE_X[0] * k, maxX: GATE_X[1] * k };
+
+const wallX = (id: string, side: -1 | 1) => {
+  const building = BUILDINGS.find((b) => b.id === id);
+  if (!building) throw new Error(`No building "${id}"`);
+  return building.position[0] + (side * building.size[0]) / 2;
+};
+
+// Rectangular cutouts on the south front excluding the two non-company plots
+// flanking Main Office / Kantin:
+// - ENCLAVE (west): tree belt east of Ruang Teknisi (N) + Gate Canopy
+// - EAST_ENCLAVE (east): tree belt east of Main Office (R) and Kantin (M)
+// The campus boundary fence turns straight north, west and south around each
+// plot so both open directly onto the public street outside the site.
+export const ENCLAVE = {
+  west: Math.max(wallX("technical-room", 1), wallX("gatehouse", 1)) + 1.62,
+  east: GATE.minX,
+  north: 119.3 * k - 0.45,
+  south: FRONT_Z * k,
+} as const;
+
+export const EAST_ENCLAVE = {
+  west: 222.15 * k,
+  east: 233.7 * k + 1.08,
+  north: 119.7 * k - 0.55,
+  south: FRONT_Z * k,
+} as const;
+
 // The fence around the grounds, clockwise seen from above (x east, z south),
 // as traced from the satellite photo: the west wing sticks out to the west,
-// the north-west cluster and Production H/I reach north, and the north-east
-// corner is cut back behind the panel room. East of Factory A the fence runs
-// just behind the small east buildings (village houses lie beyond it), then
-// steps out round the east hall and the courtyard office.
+// the north-west cluster and Production H/I reach north, the north-east corner
+// is cut back behind the panel room, and the south front steps straight north
+// around the two non-company enclaves (east tree belt, and west tree belt +
+// gate canopy) before running west to the south-west corner.
 export const SITE_OUTLINE: Point[] = [
   spread(-84, -27),
   spread(-31, -27),
@@ -78,26 +110,23 @@ export const SITE_OUTLINE: Point[] = [
   spread(247, 122),
   spread(255.5, 122),
   SOUTH_EAST,
+  [EAST_ENCLAVE.east, southFenceZ(EAST_ENCLAVE.east)],
+  [EAST_ENCLAVE.east, EAST_ENCLAVE.north],
+  [EAST_ENCLAVE.west, EAST_ENCLAVE.north],
+  [EAST_ENCLAVE.west, southFenceZ(EAST_ENCLAVE.west)],
+  [ENCLAVE.east, southFenceZ(ENCLAVE.east)],
+  [ENCLAVE.east, ENCLAVE.north],
+  [ENCLAVE.west, ENCLAVE.north],
+  [ENCLAVE.west, southFenceZ(ENCLAVE.west)],
   SOUTH_WEST,
   spread(-4, 56),
   spread(-84, 56),
 ];
 
-// Openings in the south fence. The vehicle gate, a railing leaf in the same
-// style as the fence, closes the drive between the gate canopy and the main
-// office.
-const GATE_X = [163, 168] as const;
-export const GATE = { minX: GATE_X[0] * k, maxX: GATE_X[1] * k };
-
 // The side gate, as in the entrance photo: a wide opening between brick
 // wings, at the foot of the drive between the warehouse (Gudang Material S)
 // and Ruang Teknisi (N), with the monument on a median up the drive. These
 // are in site metres (already spread), taken from the two buildings.
-const wallX = (id: string, side: -1 | 1) => {
-  const building = BUILDINGS.find((b) => b.id === id);
-  if (!building) throw new Error(`No building "${id}"`);
-  return building.position[0] + (side * building.size[0]) / 2;
-};
 const DRIVE_WEST = wallX("material-store", 1);
 const DRIVE_EAST = wallX("technical-room", -1);
 const DRIVE_X = (DRIVE_WEST + DRIVE_EAST) / 2;
@@ -226,12 +255,14 @@ export const ROADS: Rect[] = [
 // the portico from the front road, round a half-round lawn.
 export const DROP_OFF = { x: 191.8 * k, z: 201.5 * k, inner: 2.8, outer: 6.3 };
 
-// Pavement along the outside of the south fence, broken by the gate road,
-// and the public road beyond it.
+// Pavement along the outside of the south fence, broken by the side gate, both
+// non-company enclave entrances and the vehicle gate road, and the public road
+// beyond it.
 export const PAVEMENTS: Rect[] = [
   siteRect(-4 * k, SIDE_GATE.minX, FRONT_Z * k, (FRONT_Z + 3) * k),
-  siteRect(SIDE_GATE.maxX, GATE_X[0] * k, FRONT_Z * k, (FRONT_Z + 3) * k),
-  rect(GATE_X[1], 255.5, FRONT_Z, FRONT_Z + 3),
+  siteRect(SIDE_GATE.maxX, ENCLAVE.west, FRONT_Z * k, (FRONT_Z + 3) * k),
+  siteRect(GATE.maxX, EAST_ENCLAVE.west, FRONT_Z * k, (FRONT_Z + 3) * k),
+  siteRect(EAST_ENCLAVE.east, 255.5 * k, FRONT_Z * k, (FRONT_Z + 3) * k),
 ];
 export const PUBLIC_ROAD: Rect = rect(-500, 600, FRONT_Z + 3, FRONT_Z + 12);
 
@@ -254,17 +285,18 @@ function treeLine(fromX: number, toX: number, fromZ: number, toZ: number, count:
 }
 
 // The two tree belts either side of the canteen and the main office, and
-// the garden between them, as in the render and the site plan.
-const BELT_WEST = rect(152.7, 164, 119.3, 176.7);
-const BELT_EAST = rect(222.3, 233.7, 119.7, 204);
+// the garden between them, as in the render and the site plan. The west belt
+// and the canopy hedge align cleanly inside the straight rectangular enclave.
+const BELT_WEST = rect(152.7, 162.4, 119.3, 176.7);
+const BELT_EAST = rect(222.6, 233.7, 119.7, 204);
 const GARDEN = rect(170, 212, 153.5, 168);
 // In front of the office: lawns either side of the drop-off, and a lawn
 // strip along the fence.
 const OFFICE_LAWN_WEST = rect(169, 185.3, 194.2, 201);
 const OFFICE_LAWN_EAST = rect(198.3, 216.8, 194.2, 201);
 const FRONT_STRIP = rect(169, 221.5, 205.6, FRONT_Z - 0.6);
-// Hedge strip between the gate canopy and the gate road.
-const CANOPY_HEDGE = rect(160.3, 162.7, 177, FRONT_Z - 0.6);
+// Hedge strip between the gate canopy and the enclave's east boundary wall.
+const CANOPY_HEDGE = rect(160.3, 162.4, 177, FRONT_Z - 0.6);
 
 export const TREES: Tree[] = [
   // Tree belts, two staggered rows each.
@@ -295,8 +327,8 @@ export const LAWNS: Rect[] = [
   OFFICE_LAWN_EAST,
   FRONT_STRIP,
   CANOPY_HEDGE,
-  // Strip between the east tree belt and the east hall.
-  rect(233.7, 238.5, 124, 180.7),
+  // Strip between the east enclave boundary wall and the east hall.
+  rect(235.2, 238.5, 124, 180.7),
   // Lawn north of Building L1.
   rect(16, 42, -72, -58.5),
   // Verge west of Factory F and south of the west wing.
